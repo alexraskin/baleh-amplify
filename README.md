@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/icons/icon-512.png" alt="Baleh logo" width="112" height="112" />
+<img src=".github/assets/logo.png" alt="Baleh logo" width="112" height="112" />
 
 # Baleh
 
@@ -13,7 +13,7 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 <br />
 
-<img src="docs/aws-icons/Arch_AWS-Amplify_48.svg" alt="AWS Amplify" width="56" height="56" title="AWS Amplify Gen 3" />
+<img src=".github/assets/aws-icons/Arch_AWS-Amplify_48.svg" alt="AWS Amplify" width="56" height="56" title="AWS Amplify Gen 3" />
 
 **Built on AWS Amplify Gen 3**
 
@@ -64,23 +64,23 @@ left out.
 ## Architecture
 
 <p align="center">
-  <img src="docs/aws-icons/Arch_AWS-Amplify_48.svg" alt="AWS Amplify" width="48" height="48" title="AWS Amplify Gen 3: hosting, API compute, sign-in" />
+  <img src=".github/assets/aws-icons/Arch_AWS-Amplify_48.svg" alt="AWS Amplify" width="48" height="48" title="AWS Amplify Gen 3: hosting, API compute, sign-in" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_Amazon-Aurora_48.svg" alt="Amazon Aurora" width="48" height="48" title="Amplify Gen 3 managed Postgres (Aurora PostgreSQL)" />
+  <img src=".github/assets/aws-icons/Arch_Amazon-Aurora_48.svg" alt="Amazon Aurora" width="48" height="48" title="Amplify Gen 3 managed Postgres (Aurora PostgreSQL)" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_Amazon-Bedrock_48.svg" alt="Amazon Bedrock" width="48" height="48" title="Amazon Bedrock: translation" />
+  <img src=".github/assets/aws-icons/Arch_Amazon-Bedrock_48.svg" alt="Amazon Bedrock" width="48" height="48" title="Amazon Bedrock: translation" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_Amazon-Transcribe_48.svg" alt="Amazon Transcribe" width="48" height="48" title="Amazon Transcribe: voice messages" />
+  <img src=".github/assets/aws-icons/Arch_Amazon-Transcribe_48.svg" alt="Amazon Transcribe" width="48" height="48" title="Amazon Transcribe: voice messages" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_AWS-AppSync_48.svg" alt="AWS AppSync" width="48" height="48" title="AWS AppSync Events: live updates" />
+  <img src=".github/assets/aws-icons/Arch_AWS-AppSync_48.svg" alt="AWS AppSync" width="48" height="48" title="AWS AppSync Events: live updates" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_AWS-Lambda_48.svg" alt="AWS Lambda" width="48" height="48" title="AWS Lambda: AppSync authorizer" />
+  <img src=".github/assets/aws-icons/Arch_AWS-Lambda_48.svg" alt="AWS Lambda" width="48" height="48" title="AWS Lambda: AppSync authorizer" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_Amazon-Simple-Storage-Service_48.svg" alt="Amazon S3" width="48" height="48" title="Amazon S3: private media" />
+  <img src=".github/assets/aws-icons/Arch_Amazon-Simple-Storage-Service_48.svg" alt="Amazon S3" width="48" height="48" title="Amazon S3: private media" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_Amazon-EventBridge_48.svg" alt="Amazon EventBridge" width="48" height="48" title="Amazon EventBridge: scheduled maintenance" />
+  <img src=".github/assets/aws-icons/Arch_Amazon-EventBridge_48.svg" alt="Amazon EventBridge" width="48" height="48" title="Amazon EventBridge: scheduled maintenance" />
   &nbsp;
-  <img src="docs/aws-icons/Arch_AWS-WAF_48.svg" alt="AWS WAF" width="48" height="48" title="AWS WAF: Amplify's managed firewall" />
+  <img src=".github/assets/aws-icons/Arch_AWS-WAF_48.svg" alt="AWS WAF" width="48" height="48" title="AWS WAF: Amplify's managed firewall" />
 </p>
 
 ```mermaid
@@ -248,12 +248,12 @@ server/                  The API: router, routes, Postgres, S3, AppSync, Bedrock
 shared/                  Schemas and protocol shared by browser and server
 migrations/              Postgres migrations, applied by Amplify on deploy
 infrastructure/terraform Everything on AWS, Amplify app included
-docs/aws-icons/          AWS Architecture Icons used above
+.github/assets/           README images: logo and AWS Architecture Icons
 ```
 
 ## License
 
-[AGPL-3.0](LICENSE). The AWS service icons in `docs/aws-icons/` are from
+[AGPL-3.0](LICENSE). The AWS service icons in `.github/assets/aws-icons/` are from
 [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) and are used under AWS's
 terms for architecture diagrams. AWS, Amplify and the other service names are trademarks of
 Amazon.com, Inc. or its affiliates; Baleh is not affiliated with or endorsed by AWS.
