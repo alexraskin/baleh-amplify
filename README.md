@@ -6,7 +6,7 @@
 
 **Chat with anyone, in any language.**
 
-A private family chat where everyone writes in their own language and reads in theirs.
+A private group chat where everyone writes in their own language and reads in theirs.
 Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 3.
 
 [**baleh.amplify.app**](https://baleh.amplify.app)
@@ -34,9 +34,11 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 *Baleh* (بله) is Persian for "yes".
 
-Many families are spread across countries and languages. Grandparents write in Persian,
-grandchildren answer in English or German, an aunt reads best in Turkish. A group chat turns
-into screenshots pasted into a translator, or quiet relatives who stop joining in.
+People who matter to each other don't always share a language: families spread across
+countries, friends who met abroad, neighbors who moved from elsewhere, volunteers and the
+newcomers they help, teams split across offices. Someone writes in Persian, someone answers in
+English or German, someone reads best in Turkish. The chat turns into screenshots pasted into
+a translator, or into people who quietly stop joining in.
 
 In Baleh everyone writes in their own language. Each member sees every message in the
 language they picked, with the original one tap away. Nobody has to translate, and nobody is
@@ -45,7 +47,7 @@ left out.
 ## Features
 
 - **Live translation** between English, Persian, Arabic, German, Turkish and Spanish, written
-  for casual family chat with its tone, emoji and slang. Links pass through untouched.
+  for casual conversation with its tone, emoji and slang. Links pass through untouched.
 - **Voice messages** up to 60 seconds, transcribed and then translated like text. The
   original recording stays playable.
 - **Rooms and invitations**: owners, admins and members; invitations bound to an email address.
