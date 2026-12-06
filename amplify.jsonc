@@ -1,0 +1,28 @@
+{
+  "name": "baleh",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    // The adapter runs `npm run build` (SPA into dist/, server bundle into dist-server/) first.
+    "build": "npx adapter-nodejs build --entrypoint dist-server/server.mjs --route /api --static-dir dist",
+    "output_directory": ".amplify"
+  },
+  "spa_fallback": "/index.html",
+  "backend": {
+    "auth": {
+      "appName": "Baleh",
+      "emailAndPassword": {
+        "enabled": true,
+        "requireEmailVerification": true,
+        "minPasswordLength": 8,
+        "maxPasswordLength": 128
+      },
+      "plugins": {
+        "twoFactor": { "enabled": true }
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+/**
+ * The translation consumer, deployed as its own Worker ("baleh-translator").
+ * Shares the D1 database and the ChatRoom Durable Objects with the API Worker.
+ */
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "baleh-translator",
+  "main": "./index.ts",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "baleh",
+      "database_id": "e11ffd19-fb3b-4b6d-8de8-2c777e3cef32",
+      "migrations_dir": "../migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "baleh-media" }],
+  "ai": { "binding": "AI" },
+  "durable_objects": {
+    "bindings": [{ "name": "CHAT_ROOM", "class_name": "ChatRoom", "script_name": "baleh-web" }],
+  },
+  "queues": {
+    "producers": [{ "binding": "TRANSLATIONS", "queue": "message-translations" }],
+    "consumers": [
+      {
+        "queue": "message-translations",
+        "max_batch_size": 10,
+        "max_batch_timeout": 1,
+        "max_retries": 5,
+        "dead_letter_queue": "message-translations-dlq",
+      },
+      { "queue": "message-translations-dlq", "max_batch_size": 10, "max_retries": 3 },
+    ],
+  },
+  "secrets_store_secrets": [
+    {
+      "binding": "MESSAGE_KEY",
+      "store_id": "a2b090f458eb447faaf814b344b71085",
+      "secret_name": "BALEH_MESSAGE_KEY",
+    },
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+}

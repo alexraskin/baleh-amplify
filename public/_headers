@@ -1,0 +1,11 @@
+# Security headers for the SPA and its assets (Workers static assets). /api/* runs the
+# Worker first, so these don't apply there. connect-src allows this account's R2
+# host for presigned uploads (keep it in step with the R2_ACCOUNT_ID var). Turnstile needs its script and
+# frame; its widget sets inline styles, hence style-src 'unsafe-inline'.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://3a8ee869af4deaa66f1bcf21ddcdbc1e.r2.cloudflarestorage.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(self), geolocation=()
