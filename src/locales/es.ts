@@ -181,8 +181,8 @@ export const es: Catalog = {
   "home.roomsBody":
     "Solo pueden unirse las personas que invites. Sin anuncios, sin rastreadores, sin perfiles públicos.",
   "home.languages": "Disponible en",
-  "home.openSource": "Código abierto",
 
+  "legal.title": "Privacidad y términos",
   "privacy.title": "Privacidad",
   "privacy.storeLabel": "Qué guardamos:",
   "privacy.storeBody":
@@ -223,6 +223,19 @@ export const es: Catalog = {
   "terms.changesLabel": "Cambios:",
   "terms.changesBody":
     "podemos actualizar estos términos. Seguir usando {name} tras un cambio significa que lo aceptas.",
+
+  "about.title": "Acerca de",
+  "about.greeting": "Hola, soy Alex.",
+  "about.why":
+    "Creé {name} para poder hablar con la familia de mi prometida, cada uno en su propio idioma, sin copiar mensajes de un lado a otro en una app de traducción.",
+  "about.imessage":
+    "Primero, sé que Apple hace esto con iMessage. Pero muchas de las personas con las que hablo, incluida la familia de mi prometida, no usan iMessage, y la traducción de Apple no admite el persa.",
+  "about.whatsapp": "WhatsApp tampoco traduce los mensajes de forma nativa.",
+  "about.models":
+    "Y la traducción integrada no es tan buena como los modelos de IA más avanzados de hoy, que conservan el tono, la jerga y el contexto que se pierden en una traducción palabra por palabra.",
+  "about.how": "En {name}, cada persona escribe en su idioma y lee a los demás en el suyo.",
+  "about.closing":
+    "Creé {name} como mi participación en el hackathon “Amplify Your Ideas” de AWS Builder. Funciona sobre AWS Amplify, con Amazon Bedrock traduciendo los mensajes y Amazon Transcribe convirtiendo los mensajes de voz en texto.",
 
   "support.title": "Ayuda",
   "support.body": "¿Preguntas, problemas o comentarios? Escríbenos y te responderemos.",

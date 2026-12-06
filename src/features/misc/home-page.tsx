@@ -3,7 +3,6 @@ import { Link } from "react-router";
 
 import { Logo } from "@/components/brand/logo";
 import { LanguageMenu, ThemeToggle } from "@/components/layout/auth-layout";
-import { brand } from "@/config/brand";
 import { languageCodes, languages, type LanguageCode } from "@/config/i18n";
 import { cn } from "@/lib/cn";
 import { catalogs, useI18n } from "@/lib/i18n";
@@ -81,23 +80,21 @@ export function HomePage() {
       </main>
 
       <footer className="mx-auto flex w-full max-w-5xl flex-wrap justify-center gap-x-6 px-4 py-6">
-        {(["privacy", "terms", "support"] as const).map((page) => (
+        {(
+          [
+            ["about", "about.title"],
+            ["privacy", "legal.title"],
+            ["support", "support.title"],
+          ] as const
+        ).map(([page, title]) => (
           <Link
             key={page}
             to={`/${page}`}
             className="inline-flex min-h-11 items-center text-sm text-text-muted hover:text-text"
           >
-            {t(`${page}.title`)}
+            {t(title)}
           </Link>
         ))}
-        <a
-          href={brand.sourceUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex min-h-11 items-center text-sm text-text-muted hover:text-text"
-        >
-          {t("home.openSource")}
-        </a>
       </footer>
     </div>
   );

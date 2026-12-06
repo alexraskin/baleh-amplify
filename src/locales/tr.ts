@@ -186,8 +186,8 @@ export const tr: Catalog = {
   "home.roomsBody":
     "Yalnızca davet ettiğin kişiler katılabilir. Reklam yok, izleyici yok, herkese açık profil yok.",
   "home.languages": "Desteklenen diller",
-  "home.openSource": "Açık kaynak",
 
+  "legal.title": "Gizlilik ve Koşullar",
   "privacy.title": "Gizlilik",
   "privacy.storeLabel": "Neleri saklıyoruz:",
   "privacy.storeBody":
@@ -227,6 +227,19 @@ export const tr: Catalog = {
   "terms.changesLabel": "Değişiklikler:",
   "terms.changesBody":
     "bu koşulları güncelleyebiliriz. Değişiklikten sonra {name} kullanmaya devam etmen onu kabul ettiğin anlamına gelir.",
+
+  "about.title": "Hakkında",
+  "about.greeting": "Merhaba, ben Alex.",
+  "about.why":
+    "{name} uygulamasını nişanlımın ailesiyle, herkes kendi dilinde, mesajları sürekli bir çeviri uygulamasına kopyalamadan konuşabilmek için yaptım.",
+  "about.imessage":
+    "Önce şunu söyleyeyim: Apple'ın bunu iMessage'da yaptığını biliyorum. Ama mesajlaştığım pek çok kişi, nişanlımın ailesi de dahil, iMessage kullanmıyor ve Apple'ın çevirisi Farsçayı desteklemiyor.",
+  "about.whatsapp": "WhatsApp da mesajları kendiliğinden çevirmiyor.",
+  "about.models":
+    "Ayrıca yerleşik çeviri, bugünün en gelişmiş yapay zekâ modelleri kadar iyi değil; bu modeller kelimesi kelimesine çeviride kaybolan tonu, argoyu ve bağlamı koruyor.",
+  "about.how": "{name} uygulamasında herkes kendi dilinde yazar ve diğerlerini kendi dilinde okur.",
+  "about.closing":
+    "{name} uygulamasını AWS Builder “Amplify Your Ideas” hackathonu için yaptım. AWS Amplify üzerinde çalışıyor; mesajları Amazon Bedrock çeviriyor, sesli mesajları Amazon Transcribe yazıya döküyor.",
 
   "support.title": "Destek",
   "support.body": "Soru, sorun ya da geri bildirim mi var? Bize e-posta gönder, sana dönelim.",

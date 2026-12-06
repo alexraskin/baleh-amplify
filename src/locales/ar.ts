@@ -180,8 +180,8 @@ export const ar: Catalog = {
   "home.roomsTitle": "غرف بالدعوة فقط",
   "home.roomsBody": "لا ينضم إلا من تدعوهم. بلا إعلانات ولا أدوات تتبّع ولا ملفات شخصية عامة.",
   "home.languages": "متوفر باللغات",
-  "home.openSource": "مفتوح المصدر",
 
+  "legal.title": "الخصوصية والشروط",
   "privacy.title": "الخصوصية",
   "privacy.storeLabel": "ما نخزّنه:",
   "privacy.storeBody":
@@ -218,6 +218,19 @@ export const ar: Catalog = {
   "terms.warrantyBody": "يُقدَّم {name} كما هو دون أي ضمانات. قد نغيّره أو نوقفه في أي وقت.",
   "terms.changesLabel": "التغييرات:",
   "terms.changesBody": "قد نحدّث هذه الشروط. استمرارك في استخدام {name} بعد التغيير يعني قبولك له.",
+
+  "about.title": "حول",
+  "about.greeting": "مرحبًا، أنا أليكس.",
+  "about.why":
+    "بنيت {name} لأتمكن من التحدث مع عائلة خطيبتي، كلٌّ منا بلغته، من دون نسخ الرسائل ولصقها في تطبيق ترجمة.",
+  "about.imessage":
+    "أولًا، أعلم أن آبل تفعل ذلك في iMessage. لكن كثيرًا ممن أراسلهم، ومنهم عائلة خطيبتي، لا يستخدمون iMessage، وترجمة آبل لا تدعم الفارسية.",
+  "about.whatsapp": "وواتساب لا يترجم الرسائل تلقائيًا أيضًا.",
+  "about.models":
+    "كما أن الترجمة المدمجة ليست بجودة نماذج الذكاء الاصطناعي المتقدمة اليوم، التي تحافظ على النبرة والعامية والسياق الذي تضيّعه الترجمة الحرفية.",
+  "about.how": "في {name} يكتب كل شخص بلغته ويقرأ رسائل الآخرين بلغته.",
+  "about.closing":
+    "بنيت {name} للمشاركة في هاكاثون «Amplify Your Ideas» من AWS Builder. يعمل على AWS Amplify، حيث يترجم Amazon Bedrock الرسائل ويحوّل Amazon Transcribe الرسائل الصوتية إلى نص.",
 
   "support.title": "الدعم",
   "support.body": "لديك سؤال أو مشكلة أو ملاحظة؟ راسلنا وسنرد عليك.",

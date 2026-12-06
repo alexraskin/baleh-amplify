@@ -22,6 +22,7 @@
     "/notifications": { "to": "/index.html" },
     "/admin": { "to": "/index.html" },
     "/admin/*": { "to": "/index.html" },
+    "/about": { "to": "/index.html" },
     "/privacy": { "to": "/index.html" },
     "/terms": { "to": "/index.html" },
     "/support": { "to": "/index.html" },

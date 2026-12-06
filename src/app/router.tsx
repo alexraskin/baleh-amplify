@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 
 import { AdminPage } from "@/features/admin/admin-page";
 
@@ -6,9 +6,9 @@ import { AppShell } from "@/components/layout/app-shell";
 import { AuthLayout } from "@/components/layout/auth-layout";
 import { LoginPage } from "@/features/auth/login-page";
 import { HomePage } from "@/features/misc/home-page";
+import { AboutPage } from "@/features/misc/about-page";
 import { NotFoundPage } from "@/features/misc/not-found-page";
 import { PrivacyPage } from "@/features/misc/privacy-page";
-import { TermsPage } from "@/features/misc/terms-page";
 import { SupportPage } from "@/features/misc/support-page";
 import { RouteError } from "@/features/misc/route-error";
 import { NotificationsPage } from "@/features/notifications/notifications-page";
@@ -37,8 +37,9 @@ export const router = createBrowserRouter([
             children: [{ path: "login", element: <LoginPage /> }],
           },
           // Reachable signed in or out.
+          { path: "about", element: <AboutPage /> },
           { path: "privacy", element: <PrivacyPage /> },
-          { path: "terms", element: <TermsPage /> },
+          { path: "terms", element: <Navigate to="/privacy" replace /> },
           { path: "support", element: <SupportPage /> },
         ],
       },

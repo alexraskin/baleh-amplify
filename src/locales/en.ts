@@ -181,8 +181,8 @@ export const en = {
   "home.roomsTitle": "Invite-only rooms",
   "home.roomsBody": "Only people you invite can join. No ads, no trackers, no public profiles.",
   "home.languages": "Available in",
-  "home.openSource": "Open source",
 
+  "legal.title": "Privacy & Terms",
   "privacy.title": "Privacy",
   "privacy.storeLabel": "What we store:",
   "privacy.storeBody":
@@ -221,6 +221,20 @@ export const en = {
   "terms.changesLabel": "Changes:",
   "terms.changesBody":
     "we may update these terms. Using {name} after a change means you accept it.",
+
+  "about.title": "About",
+  "about.greeting": "Hi, I'm Alex.",
+  "about.why":
+    "I built {name} so I could talk with my fiancée's family, each of us in our own language, without copying messages in and out of a translation app.",
+  "about.imessage":
+    "First, I know Apple does this with iMessage. But many of the people I message, my fiancée's family included, don't use iMessage, and Apple's translation doesn't support Persian.",
+  "about.whatsapp": "WhatsApp doesn't translate messages natively either.",
+  "about.models":
+    "And built-in translation isn't as good as today's frontier AI models, which keep the tone, the slang and the context that word-for-word translation loses.",
+  "about.how":
+    "In {name}, everyone writes in their own language and reads everyone else in theirs.",
+  "about.closing":
+    "I built {name} as my entry to the AWS Builder “Amplify Your Ideas” hackathon. It runs on AWS Amplify, with Amazon Bedrock translating messages and Amazon Transcribe turning voice messages into text.",
 
   "support.title": "Support",
   "support.body": "Questions, problems or feedback? Email us and we'll get back to you.",

@@ -184,8 +184,8 @@ export const de: Catalog = {
   "home.roomsBody":
     "Nur wen du einlädst, kann beitreten. Keine Werbung, keine Tracker, keine öffentlichen Profile.",
   "home.languages": "Verfügbar auf",
-  "home.openSource": "Open Source",
 
+  "legal.title": "Datenschutz & Nutzungsbedingungen",
   "privacy.title": "Datenschutz",
   "privacy.storeLabel": "Was wir speichern:",
   "privacy.storeBody":
@@ -226,6 +226,19 @@ export const de: Catalog = {
   "terms.changesLabel": "Änderungen:",
   "terms.changesBody":
     "wir können diese Bedingungen ändern. Wenn du {name} danach weiter nutzt, akzeptierst du die Änderung.",
+
+  "about.title": "Über",
+  "about.greeting": "Hallo, ich bin Alex.",
+  "about.why":
+    "Ich habe {name} gebaut, damit ich mit der Familie meiner Verlobten schreiben kann, jeder in seiner eigenen Sprache, ohne Nachrichten ständig in eine Übersetzungs-App zu kopieren.",
+  "about.imessage":
+    "Vorweg: Ich weiß, dass Apple das mit iMessage macht. Aber viele, mit denen ich schreibe, auch die Familie meiner Verlobten, nutzen kein iMessage, und Apples Übersetzung unterstützt kein Persisch.",
+  "about.whatsapp": "WhatsApp übersetzt Nachrichten auch nicht von sich aus.",
+  "about.models":
+    "Und eingebaute Übersetzung ist nicht so gut wie heutige KI-Spitzenmodelle, die Ton, Umgangssprache und Kontext erhalten, die bei einer Wort-für-Wort-Übersetzung verloren gehen.",
+  "about.how": "In {name} schreibt jeder in seiner Sprache und liest alle anderen in seiner.",
+  "about.closing":
+    "Ich habe {name} als Beitrag zum AWS-Builder-Hackathon „Amplify Your Ideas“ gebaut. Es läuft auf AWS Amplify, Amazon Bedrock übersetzt die Nachrichten und Amazon Transcribe macht aus Sprachnachrichten Text.",
 
   "support.title": "Hilfe",
   "support.body": "Fragen, Probleme oder Feedback? Schreib uns eine E-Mail, wir melden uns.",

@@ -4,8 +4,8 @@
  */
 export const brand = {
   name: "Baleh",
-  supportEmail: "hello@baleh.dev",
-  sourceUrl: "https://github.com/alexraskin/baleh",
+  supportEmail: "hi@alexraskin.com",
+  sourceUrl: "https://github.com/alexraskin/baleh-amplify",
 } as const;
 
 export function pageTitle(title?: string): string {
