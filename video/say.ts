@@ -62,7 +62,9 @@ for (const [i, candidate] of candidates.entries()) {
     made.push(file);
     console.log(`${String(i + 1).padStart(2)}  ${candidate}`);
   } catch (error) {
-    console.log(`${String(i + 1).padStart(2)}  ${candidate}  (skipped: ${(error as Error).message})`);
+    console.log(
+      `${String(i + 1).padStart(2)}  ${candidate}  (skipped: ${(error as Error).message})`,
+    );
   }
 }
 
