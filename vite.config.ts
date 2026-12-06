@@ -44,8 +44,42 @@ function contentSecurityPolicy(): Plugin {
 }
 
 // https://vite.dev/config/
+/**
+ * Preloads the fonts the first screen needs, so text doesn't wait for the CSS to discover them:
+ * Inter's Latin subset (all UI text) and Vazirmatn's Arabic-script subset (Persian and Arabic
+ * messages show up whatever the interface language). Other subsets load on demand. File names
+ * carry content hashes, so they're read from the bundle.
+ */
+function preloadFonts(): Plugin {
+  const wanted = [
+    /^inter-latin-wght-normal-.*\.woff2$/,
+    /^vazirmatn-arabic-wght-normal-.*\.woff2$/,
+  ];
+  return {
+    name: "baleh-preload-fonts",
+    apply: "build",
+    transformIndexHtml: (_html, context) =>
+      Object.values(context.bundle ?? {})
+        .filter((asset) =>
+          wanted.some((pattern) => pattern.test(asset.fileName.split("/").pop() ?? "")),
+        )
+        .map((asset) => ({
+          tag: "link",
+          attrs: {
+            rel: "preload",
+            as: "font",
+            type: "font/woff2",
+            href: `/${asset.fileName}`,
+            // Fonts are fetched in CORS mode; without this the preload isn't reused.
+            crossorigin: "",
+          },
+          injectTo: "head" as const,
+        })),
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), contentSecurityPolicy()],
+  plugins: [react(), tailwindcss(), contentSecurityPolicy(), preloadFonts()],
   // The backend's URL and publishable key (not a secret) are inlined at build time, from
   // the variables Amplify sets for each deployment and `local run` sets for the dev server.
   define: {
