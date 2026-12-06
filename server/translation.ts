@@ -253,7 +253,15 @@ export async function sweepTranslations(env: Env, now = Date.now(), limit = 25) 
   )
     .bind(new Date(now - SWEEP_AFTER_MS).toISOString(), stamp, limit)
     .all<{ messageId: string }>();
-  for (const { messageId } of stale) await translateMessage(env, messageId);
+  for (const { messageId } of stale) {
+    // One bad row (e.g. text that won't decrypt) mustn't hold up the rest of the outbox; it
+    // stays pending until it's given up on.
+    try {
+      await translateMessage(env, messageId);
+    } catch (error) {
+      console.error("Translation sweep failed", { messageId, error: String(error) });
+    }
+  }
   return { failed: expired.length, retried: stale.length };
 }
 
