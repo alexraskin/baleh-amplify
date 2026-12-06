@@ -17,10 +17,8 @@ resource "awscc_amplifygen3_app" "this" {
     environment_role_arn             = aws_iam_role.environment["production"].arn
     environment_role_permission_mode = "FULL"
     backend = {
-      database = {
-        max_backend_capacity_units = var.max_backend_capacity_units
-        backup_retention_days      = 7
-      }
+      # Backup retention is left to the plan: the free Basic plan allows at most 1 day.
+      database = { max_backend_capacity_units = var.max_backend_capacity_units }
     }
     environment_variables = local.environment_variables["production"]
   }
