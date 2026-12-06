@@ -1,19 +1,23 @@
 {
   "voice": "Matthew",
+  "pronounce": {
+    "Baleh": "Balé",
+    "baleh": "balé"
+  },
   "scenes": [
     {
       "id": "hook",
       "lines": [
-        "This is Maryam. She writes in Persian.",
+        "This is Romina. She writes in Persian.",
         "This is Alex. He reads English.",
-        "Watch what happens when Maryam asks the group a question."
+        "Watch what happens when Romina asks the group a question."
       ]
     },
     {
       "id": "reply",
       "lines": [
         "Alex sees it in English, about a second later.",
-        "He answers in English, and Maryam reads it in Persian.",
+        "He answers in English, and Romina reads it in Persian.",
         "Nobody copied anything into a translator."
       ]
     },
@@ -39,7 +43,7 @@
       "id": "built",
       "lines": [
         "Baleh runs on AWS Amplify Gen 3.",
-        "Amplify hosts the app, runs its Node.js API, and gives it a managed Postgres database and sign-in, with separate preview and production environments.",
+        "Amplify hosts the app, deploys its API to AWS Lambda, and gives it a managed Postgres database and sign-in, with separate preview and production environments.",
         "Amazon Bedrock does the translating.",
         "AppSync Events delivers every message and translation the moment it's ready.",
         "And everything, the Amplify app included, is defined in Terraform."
@@ -55,7 +59,10 @@
     },
     {
       "id": "close",
-      "lines": ["Baleh. Chat with anyone, in any language.", "Try it at baleh dot amplify dot app."]
+      "lines": [
+        "Baleh. Chat with anyone, in any language.",
+        "Built on AWS Amplify Gen 3."
+      ]
     }
   ]
 }

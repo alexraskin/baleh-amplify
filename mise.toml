@@ -128,7 +128,20 @@ description = "Synthesize the narration in video/script.json with Amazon Polly"
 dir = "video"
 run = "node narrate.ts"
 
+[tasks."video:say"]
+description = "Audition spellings of the brand name with the narration voice: mise run video:say [spelling...]"
+dir = "video"
+usage = 'arg "[spelling]" var=#true'
+run = 'node say.ts ${usage_spelling:-}'
+
 [tasks."video:render"]
 description = "Render video/out/baleh-demo.mp4"
 dir = "video"
 run = 'eval "$(mise run -q video:env)" && export FONTCONFIG_FILE=$PWD/clips/fonts.conf && npm run render'
+
+[tasks."video:readme"]
+description = "Copy the rendered video and a poster frame into .github/assets for the README"
+run = '''
+cp video/out/baleh-demo.mp4 .github/assets/demo.mp4
+ffmpeg -v error -y -ss 16 -i video/out/baleh-demo.mp4 -frames:v 1 -vf scale=1280:-1 -q:v 3 .github/assets/demo.jpg
+'''

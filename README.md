@@ -9,7 +9,13 @@
 A private group chat where everyone writes in their own language and reads in theirs.
 Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 3.
 
-[**baleh.amplify.app**](https://baleh.amplify.app)
+[**baleh-u2uj8a.amplify.app**](https://baleh-u2uj8a.amplify.app)
+
+<br />
+
+<a href=".github/assets/demo.mp4?raw=true"><img src=".github/assets/demo.jpg" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
+
+<sub>▶ Watch the demo (1:44)</sub>
 
 <br />
 
@@ -210,7 +216,7 @@ Then deploy the code:
 
 ```sh
 aws amplifygen3 deploy                  # preview
-aws amplifygen3 deploy -e production    # https://baleh.amplify.app
+aws amplifygen3 deploy -e production    # https://baleh-u2uj8a.amplify.app
 ```
 
 Create accounts in the Amplify console or with

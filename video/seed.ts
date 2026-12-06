@@ -11,9 +11,9 @@ for (const p of cast) {
   await api(tokens[p.id], "PUT", "/me/language", { preferredLanguage: p.lang });
 }
 
-const room = await api(tokens.maryam, "POST", "/rooms", { name: "Saturday hike 🥾" });
-for (const guest of cast.filter((p) => p.id !== "maryam")) {
-  await api(tokens.maryam, "POST", `/rooms/${room.id}/invitations`, { email: guest.email });
+const room = await api(tokens.romina, "POST", "/rooms", { name: "Saturday hike 🥾" });
+for (const guest of cast.filter((p) => p.id !== "romina")) {
+  await api(tokens.romina, "POST", `/rooms/${room.id}/invitations`, { email: guest.email });
   const invitations = await api(tokens[guest.id], "GET", "/invitations");
   const list = Array.isArray(invitations) ? invitations : invitations.invitations;
   await api(tokens[guest.id], "POST", `/invitations/${list[0].id}/accept`);
@@ -24,7 +24,7 @@ const history: [string, string][] = [
   ["hans", "Wer ist am Samstag beim Wandern dabei?"],
   ["elif", "Ben varım! Saat kaçta buluşuyoruz?"],
   ["alex", "Count me in. I can drive two people 🚗"],
-  ["maryam", "من هم میام! ساعت ۸ صبح خوبه؟"],
+  ["romina", "من هم میام! ساعت ۸ صبح خوبه؟"],
   ["hans", "8 Uhr passt. Treffpunkt am Bahnhof?"],
   ["elif", "Harika, görüşürüz 👍"],
 ];

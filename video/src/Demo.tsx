@@ -66,7 +66,7 @@ export function planScenes(manifest: Manifest, timeline: Beat[]): PlannedScene[]
   const ready = beatAt(timeline, "alex", "ready");
   const footage = beatAt(timeline, "alex", "end") - ready + LEAD;
   const hook = lay(scene("hook"), 0.4);
-  const translated = beatAt(timeline, "alex", "translated:maryam-1") - ready + LEAD;
+  const translated = beatAt(timeline, "alex", "translated:romina-1") - ready + LEAD;
   const reply = lay(scene("reply"), Math.max(hook.end, translated + 0.5));
   const phones: PlannedScene = {
     id: "phones",
@@ -183,20 +183,20 @@ function Phones({ timeline }: { timeline: Beat[] }) {
   const frame = useCurrentFrame();
   const t = frame / FPS;
   const ready = {
-    maryam: beatAt(timeline, "maryam", "ready"),
+    romina: beatAt(timeline, "romina", "ready"),
     alex: beatAt(timeline, "alex", "ready"),
   };
   // Scene time of a beat on the shared clock.
-  const at = (actor: "maryam" | "alex", beat: string) =>
+  const at = (actor: "romina" | "alex", beat: string) =>
     beatAt(timeline, actor, beat) - ready[actor] + LEAD;
   const chips = [
     {
-      show: at("alex", "translated:maryam-1"),
+      show: at("alex", "translated:romina-1"),
       side: "right" as const,
       text: "Translated by Amazon Bedrock",
     },
     {
-      show: at("maryam", "translated:alex-1"),
+      show: at("romina", "translated:alex-1"),
       side: "left" as const,
       text: "Translated by Amazon Bedrock",
     },
@@ -212,10 +212,10 @@ function Phones({ timeline }: { timeline: Beat[] }) {
       }}
     >
       <Phone
-        actor="maryam"
-        label="Maryam"
+        actor="romina"
+        label="Romina"
         language="writes Persian"
-        startFrom={Math.max(0, ready.maryam - LEAD)}
+        startFrom={Math.max(0, ready.romina - LEAD)}
         chip={chips[1]!}
         t={t}
       />
@@ -436,7 +436,7 @@ function Features({ scene }: { scene: PlannedScene }) {
 
 // ── Built on AWS ──────────────────────────────────────────────────────────────────────────
 
-const amplifyParts = ["Static site + CDN", "Node.js API", "Postgres", "Sign-in · 2FA"];
+const amplifyParts = ["Static site + CDN", "API on Lambda", "Postgres", "Sign-in · 2FA"];
 const services = [
   { icon: "Arch_Amazon-Bedrock_48.svg", name: "Amazon Bedrock", role: "Translation", line: 2 },
   { icon: "Arch_AWS-AppSync_48.svg", name: "AppSync Events", role: "Live delivery", line: 3 },
@@ -636,8 +636,7 @@ function Privacy({ scene }: { scene: PlannedScene }) {
 
 function Close() {
   const logoIn = useEnter(0.1);
-  const urlIn = useEnter(1.4);
-  const badgeIn = useEnter(2.2);
+  const badgeIn = useEnter(1.4);
   return (
     <AbsoluteFill
       style={{ justifyContent: "center", alignItems: "center", gap: 30, paddingBottom: 80 }}
@@ -649,20 +648,6 @@ function Close() {
       <div style={{ fontSize: 96, fontWeight: 800, letterSpacing: -2, opacity: logoIn }}>Baleh</div>
       <div style={{ fontSize: 42, color: colors.muted, opacity: logoIn }}>
         Chat with anyone, in any language.
-      </div>
-      <div
-        style={{
-          marginTop: 10,
-          opacity: urlIn,
-          fontSize: 46,
-          fontWeight: 700,
-          color: colors.accent,
-          background: colors.accentSoft,
-          padding: "16px 36px",
-          borderRadius: 999,
-        }}
-      >
-        baleh.amplify.app
       </div>
       <div
         style={{

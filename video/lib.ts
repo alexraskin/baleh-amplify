@@ -2,7 +2,7 @@
 // calls to the app's API as one of them.
 import { readFileSync } from "node:fs";
 
-export const SITE = "https://baleh.amplify.app";
+export const SITE = "https://baleh-u2uj8a.amplify.app";
 
 export interface Person {
   id: string;

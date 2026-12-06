@@ -9,8 +9,15 @@ import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 
 const script = JSON.parse(readFileSync("script.json", "utf8")) as {
   voice: string;
+  /** Spoken respellings: captions show the word, Polly hears the respelling. */
+  pronounce: Record<string, string>;
   scenes: { id: string; lines: string[] }[];
 };
+const spoken = (text: string) =>
+  Object.entries(script.pronounce).reduce(
+    (out, [word, sayAs]) => out.replaceAll(new RegExp(`\\b${word}\\b`, "g"), sayAs),
+    text,
+  );
 const polly = new PollyClient({ region: "us-east-1", credentials: fromNodeProviderChain() });
 mkdirSync("public/narration", { recursive: true });
 
@@ -25,7 +32,7 @@ for (const scene of script.scenes) {
         VoiceId: script.voice,
         OutputFormat: "mp3",
         SampleRate: "24000",
-        Text: text,
+        Text: spoken(text),
       }),
     );
     writeFileSync(`public/${file}`, await AudioStream!.transformToByteArray());

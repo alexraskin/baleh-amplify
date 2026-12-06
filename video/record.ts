@@ -1,4 +1,4 @@
-// Records the live part of the demo on production: Maryam (Persian) and Alex (English) chatting
+// Records the live part of the demo on production: Romina (Persian) and Alex (English) chatting
 // in the seeded room, each in their own phone-sized browser. Writes clips/<person>.mp4 at full
 // device resolution plus clips/timeline.json: when each beat happened, in seconds from the
 // clip's start, so the edit can zoom and caption on cue.
@@ -105,35 +105,35 @@ async function sees(actor: Actor, text: string, beat: string) {
   mark(actor, beat);
 }
 
-const maryam = await open("maryam");
+const romina = await open("romina");
 const alex = await open("alex");
 await sleep(2500);
-mark(maryam, "ready");
+mark(romina, "ready");
 mark(alex, "ready");
 
-// Beat 1: Maryam asks in Persian; Alex reads it in English.
-await send(maryam, "کسی ساندویچ اضافه داره؟ من فقط میوه میارم 🍎");
-await sees(alex, "sandwich", "translated:maryam-1");
+// Beat 1: Romina asks in Persian; Alex reads it in English.
+await send(romina, "کسی ساندویچ اضافه داره؟ من فقط میوه میارم 🍎");
+await sees(alex, "sandwich", "translated:romina-1");
 await sleep(2500);
 
-// Beat 2: Alex answers in English; Maryam reads it in Persian.
+// Beat 2: Alex answers in English; Romina reads it in Persian.
 await send(alex, "I'll bring extra sandwiches for everyone! 🥪");
-await sees(maryam, "ساندویچ", "translated:alex-1");
+await sees(romina, "ساندویچ", "translated:alex-1");
 await sleep(2500);
 
-// Beat 3: Maryam thanks him.
-await send(maryam, "عالیه، ممنون الکس! 🙏");
-await sees(alex, "thank", "translated:maryam-2");
+// Beat 3: Romina thanks him.
+await send(romina, "عالیه، ممنون الکس! 🙏");
+await sees(alex, "thank", "translated:romina-2");
 await sleep(3000);
 
-mark(maryam, "end");
+mark(romina, "end");
 mark(alex, "end");
 
-for (const actor of [maryam, alex]) {
+for (const actor of [romina, alex]) {
   await actor.recording.stop(`clips/${actor.person.id}.mp4`);
   await actor.context.close();
   rmSync(`clips/frames-${actor.person.id}`, { recursive: true, force: true });
 }
 await browser.close();
 writeFileSync("clips/timeline.json", JSON.stringify(timeline, null, 2));
-console.log("done: clips/maryam.mp4, clips/alex.mp4, clips/timeline.json");
+console.log("done: clips/romina.mp4, clips/alex.mp4, clips/timeline.json");
