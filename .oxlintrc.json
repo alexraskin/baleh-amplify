@@ -8,26 +8,55 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
     "react/react-in-jsx-scope": "off",
     "typescript/consistent-type-imports": "error",
     "typescript/no-explicit-any": "error",
     "import/no-default-export": "error",
-    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
-    "no-console": ["warn", { "allow": ["warn", "error"] }]
+    "import/no-unassigned-import": [
+      "warn",
+      {
+        "allow": ["**/*.css"]
+      }
+    ],
+    "no-console": [
+      "warn",
+      {
+        "allow": ["warn", "error"]
+      }
+    ]
   },
   "overrides": [
     {
       "files": ["vite.config.ts", "vitest.config.ts", "worker/**/*.ts", "translator/**/*.ts"],
-      "rules": { "import/no-default-export": "off" }
+      "rules": {
+        "import/no-default-export": "off"
+      }
     },
     {
       "files": ["scripts/**/*.ts"],
-      "rules": { "no-console": "off" }
+      "rules": {
+        "no-console": "off"
+      }
     },
     {
       "files": ["test/**/*.ts"],
-      "rules": { "typescript/no-explicit-any": "off" }
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": ["video/**"],
+      "rules": {
+        "no-console": "off",
+        "typescript/no-explicit-any": "off",
+        "import/no-default-export": "off"
+      }
     }
   ],
   "ignorePatterns": ["dist", "worker-configuration.d.ts"]

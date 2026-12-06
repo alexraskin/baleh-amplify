@@ -3,12 +3,11 @@ lockfile = true
 
 [tools]
 node = "26.13.1"
-# Pinned here because nixpkgs' AWS CLI predates `aws amplifygen3`.
 aws-cli = "2.43.3"
 terraform = "1.17"
 pre-commit = "4.7.0"
 tflint = "0.66.0"
-terraform-docs = "0.20.0" # matches terraform-docs/gh-actions, so CI and local agree
+terraform-docs = "0.20.0"
 trivy = "0.76.2"
 
 [env]
@@ -95,3 +94,34 @@ run = "terraform destroy -var-file=envs/${TF_ENV:?set TF_ENV explicitly}.tfvars"
 [tasks."tf:lint"]
 description = "Run every pre-commit hook on all files"
 run = "pre-commit run --all-files"
+
+# Demo video (video/): seed demo data on production, record it, narrate with Polly, render.
+# Chromium and fonts come from the Nix store, because downloaded browsers don't run on NixOS.
+[tasks."video:env"]
+hide = true
+run = '''
+echo "export CHROMIUM=$(nix build nixpkgs#chromium --no-link --print-out-paths)/bin/chromium"
+echo "export EMOJI_FONTS=$(nix build nixpkgs#noto-fonts-color-emoji --no-link --print-out-paths)/share/fonts"
+echo "export DEJAVU_FONTS=$(nix build nixpkgs#dejavu_fonts --no-link --print-out-paths)/share/fonts"
+'''
+
+[tasks."video:seed"]
+description = "Create the demo room and history on production (prints the room id)"
+dir = "video"
+run = "node seed.ts"
+
+[tasks."video:record"]
+description = "Record the live chat on production: mise run video:record <roomId>"
+dir = "video"
+usage = 'arg "<room>"'
+run = 'eval "$(mise run -q video:env)" && node record.ts ${usage_room}'
+
+[tasks."video:narrate"]
+description = "Synthesize the narration in video/script.json with Amazon Polly"
+dir = "video"
+run = "node narrate.ts"
+
+[tasks."video:render"]
+description = "Render video/out/baleh-demo.mp4"
+dir = "video"
+run = 'eval "$(mise run -q video:env)" && export FONTCONFIG_FILE=$PWD/clips/fonts.conf && npm run render'

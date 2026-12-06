@@ -18,10 +18,21 @@ const tints = [
   "bg-[light-dark(#E8EBDD,#30352A)]",
 ];
 
+/** A word's first letter with its combining marks; never half of an emoji or surrogate pair. */
+const firstLetter = (word: string) => word.match(/\p{L}\p{M}*/u)?.[0] ?? "";
+
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const last = parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "";
+  // Words without letters ("🥾", "&") don't make initials.
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /\p{L}/u.test(word));
+  if (words.length === 0) {
+    const [grapheme] = new Intl.Segmenter().segment(name.trim());
+    return grapheme?.segment ?? "";
+  }
+  const first = firstLetter(words[0]!);
+  const last = words.length > 1 ? firstLetter(words.at(-1)!) : "";
   return (first + last).toUpperCase();
 }
 

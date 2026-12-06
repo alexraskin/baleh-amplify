@@ -1,0 +1,6 @@
+.secrets/
+node_modules/
+out/
+clips/
+public/narration/
+public/clips/
