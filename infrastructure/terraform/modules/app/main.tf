@@ -59,6 +59,8 @@ resource "awscc_amplifygen3_integration_configuration" "translation" {
       model_id    = var.translation_model
     }
   }
+
+  depends_on = [aws_iam_role_policy_attachment.service]
 }
 
 resource "awscc_amplifygen3_integration_connection" "media" {

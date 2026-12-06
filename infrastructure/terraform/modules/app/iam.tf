@@ -15,3 +15,17 @@ resource "aws_iam_role_policy" "environment" {
   role   = aws_iam_role.environment[each.key].id
   policy = data.aws_iam_policy_document.environment[each.key].json
 }
+
+# The account-wide role Amplify assumes to set up some integrations (Bedrock). The console
+# creates it on first use; here it's code, so a fresh account works. The name is fixed by Amplify.
+resource "aws_iam_role" "service" {
+  name               = "AmplifyGen3ServiceRole"
+  path               = "/service-role/"
+  description        = "Allows AWS Amplify Gen 3 to call AWS services on your behalf."
+  assume_role_policy = data.aws_iam_policy_document.service_trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "service" {
+  role       = aws_iam_role.service.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmplifyGen3ServiceRolePolicy"
+}

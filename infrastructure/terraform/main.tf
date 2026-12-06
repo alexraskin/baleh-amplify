@@ -73,6 +73,7 @@ module "sweep" {
   name         = local.name
   app_url      = local.app_url
   sweep_secret = random_password.sweep_secret["production"].result
+  schedule     = var.sweep_schedule
 }
 
 check "environment_isolation" {

@@ -108,3 +108,19 @@ data "aws_iam_policy_document" "environment" {
     resources = var.environments[each.key].realtime_publish_arns
   }
 }
+
+data "aws_iam_policy_document" "service_trust" {
+  statement {
+    sid     = "AmplifyGen3PrincipalAccess"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["amplifygen3.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.account_id]
+    }
+  }
+}

@@ -8,7 +8,11 @@ AWS Amplify Gen 3: a static React SPA plus a Node.js API (`/api/*`, on Lambda vi
 `@aws-amplifygen3/adapter-nodejs`), with Amplify's managed Postgres backend and its sign-in.
 Around it, all in Terraform: an S3 media bucket, Amazon Bedrock (translation), Amazon Transcribe
 (voice), AWS AppSync Events (live updates) with a Lambda authorizer, and an EventBridge schedule
-that calls the API's sweep route. Live at https://baleh.amplify.app.
+that calls the API's sweep route. Live at https://baleh-u2uj8a.amplify.app.
+
+It runs in its own AWS account, `baleh` (509144673443), a member of the organization managed in
+`~/coding/infrastructure` (`00-global/organization.tf`), reached through IAM Identity Center:
+`mise.toml` sets `AWS_PROFILE=baleh` (the profile is in nix-config); `aws sso login` first.
 
 ## Commands
 
@@ -20,8 +24,11 @@ that calls the API's sweep route. Live at https://baleh.amplify.app.
   Local users: `aws amplifygen3 local backend user create --email <e> --email-verified`.
 - `mise run db:migration "<description>"`, then write the SQL, then `mise run db:migrate`.
 - `mise run tf:init|tf:plan|tf:apply` (Terraform in `infrastructure/terraform/`, `TF_ENV=prod`).
-- Deploys: a push to `main` (when the repo is connected) or `mise run deploy` (preview).
-  Production deploys only with the owner's go-ahead.
+  State is in the account's own bucket, `baleh-tfstate-509144673443`, which
+  `infrastructure/terraform/bootstrap/` creates (applied by hand; its state is in that bucket too).
+- Deploys: a push to `main` (when the repo is connected), `mise run deploy:preview` (alias
+  `deploy`) or `mise run deploy:prod` (asks to confirm). Production deploys only with the
+  owner's go-ahead.
 
 ## Layout
 
@@ -33,6 +40,7 @@ that calls the API's sweep route. Live at https://baleh.amplify.app.
 - `shared/` Zod schemas, languages, media rules, live-event protocol (`shared/messages.ts`).
 - `migrations/` Postgres SQL, `<timestamp>_<name>.sql`, applied by `deploy` and `local run`.
 - `infrastructure/terraform/` everything AWS, Amplify app included (`awscc` provider).
+  `modules/app` also owns the account-wide `AmplifyGen3ServiceRole`.
 
 ## Invariants (don't break these)
 

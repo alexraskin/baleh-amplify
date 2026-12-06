@@ -14,7 +14,7 @@ variable "aws_region" {
 }
 
 variable "app_name" {
-  description = "Amplify app name; the site is served at https://<app_name>.amplify.app."
+  description = "Amplify app name."
   type        = string
 }
 
@@ -24,10 +24,21 @@ variable "repository_url" {
   default     = ""
 }
 
+variable "app_host" {
+  description = "Production host Amplify assigned the app (<app_name>.amplify.app, or with a suffix when that name was taken)."
+  type        = string
+}
+
 variable "translation_model" {
   description = "Bedrock system-defined inference profile id used for translations."
   type        = string
   default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+}
+
+variable "sweep_schedule" {
+  description = "EventBridge schedule for the sweep, which also collects voice transcripts (they wait up to this long)."
+  type        = string
+  default     = "rate(5 minutes)"
 }
 
 variable "max_backend_capacity_units" {

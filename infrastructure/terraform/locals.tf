@@ -6,7 +6,7 @@ locals {
   })
   name = "baleh-${var.environment}"
 
-  app_url = "https://${var.app_name}.amplify.app"
+  app_url = "https://${var.app_host}"
 
   # The app's two Amplify environments. Each gets its own bucket, live-update API, secrets and
   # grants, so a preview deployment can't reach production data or users.

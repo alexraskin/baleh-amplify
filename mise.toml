@@ -12,6 +12,7 @@ trivy = "0.76.2"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin"]
+AWS_PROFILE = "baleh"
 
 [tasks.dev]
 description = "Local backend (Docker) + API server + Vite, via the Amplify local stack"
@@ -54,9 +55,15 @@ run = "aws amplifygen3 local migration create --description \"${usage_descriptio
 description = "Apply pending migrations to the local stack"
 run = "aws amplifygen3 local migration apply"
 
-[tasks.deploy]
+[tasks."deploy:preview"]
 description = "Deploy the current tree to the preview environment"
+alias = "deploy"
 run = "aws amplifygen3 deploy"
+
+[tasks."deploy:prod"]
+description = "Deploy the current tree to production (https://baleh-u2uj8a.amplify.app)"
+confirm = "Deploy the current tree to PRODUCTION?"
+run = "aws amplifygen3 deploy -e production"
 
 [tasks."tf:init"]
 description = "terraform init for $TF_ENV (default prod)"
