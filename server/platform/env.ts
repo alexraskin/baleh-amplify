@@ -40,7 +40,11 @@ export interface Env {
 export function readEnv(source: NodeJS.ProcessEnv = process.env) {
   const optional = (name: string) => source[name] || undefined;
   return {
-    ENVIRONMENT: source.AMPLIFY_ENVIRONMENT ?? source.ENVIRONMENT ?? "development",
+    // Fail safe: a deployed server is never "development" (that trusts localhost origins).
+    ENVIRONMENT:
+      source.AMPLIFY_ENVIRONMENT_NAME ??
+      source.ENVIRONMENT ??
+      (isDev(source) ? "development" : "production"),
     APP_URL: source.APP_URL ?? "http://localhost:3000",
     BACKEND_URL: source.AMPLIFY_BACKEND_URL ?? "http://localhost:3001",
     SIGNING_SECRET: source.SIGNING_SECRET ?? (isDev(source) ? "dev-signing-secret" : ""),

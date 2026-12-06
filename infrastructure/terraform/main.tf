@@ -36,6 +36,7 @@ module "app" {
       variables = merge(
         {
           APP_URL           = local.app_url
+          ENVIRONMENT       = environment
           REALTIME_HTTP_URL = module.realtime[environment].http_url
           REALTIME_WS_URL   = module.realtime[environment].ws_url
           REALTIME_REGION   = var.aws_region
