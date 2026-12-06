@@ -87,6 +87,16 @@ data "aws_iam_policy_document" "environment" {
   }
 
   statement {
+    sid     = "FilterTranslations"
+    actions = ["bedrock:ApplyGuardrail"]
+    resources = [
+      awscc_bedrock_guardrail.translation.guardrail_arn,
+      # The Standard tier runs in any Region of its cross-Region profile.
+      "arn:aws:bedrock:*:${var.account_id}:guardrail-profile/${local.guardrail_profile}",
+    ]
+  }
+
+  statement {
     sid       = "TranscribeVoice"
     actions   = ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob"]
     resources = ["arn:aws:transcribe:${var.region}:${var.account_id}:transcription-job/${var.environments[each.key].variables.TRANSCRIBE_PREFIX}-*"]

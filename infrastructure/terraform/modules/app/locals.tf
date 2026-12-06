@@ -14,10 +14,16 @@ locals {
 }
 
 locals {
+  # Read by server/translation.ts. Both environments share one guardrail.
+  guardrail_variables = {
+    BEDROCK_GUARDRAIL_ID      = awscc_bedrock_guardrail.translation.guardrail_id
+    BEDROCK_GUARDRAIL_VERSION = awscc_bedrock_guardrail_version.translation.version
+  }
+
   environment_variables = {
     for environment in local.environments : environment => concat(
       [
-        for key, value in var.environments[environment].variables : {
+        for key, value in merge(var.environments[environment].variables, local.guardrail_variables) : {
           key = key, value = value, type = "PLAINTEXT", scope = "ALL", comment = null
         }
       ],

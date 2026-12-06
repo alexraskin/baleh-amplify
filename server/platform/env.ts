@@ -20,6 +20,9 @@ export interface Env {
   SIGNING_SECRET: string;
   /** Bedrock: region and the model (inference profile id) translations use. */
   BEDROCK_REGION: string | undefined;
+  /** Bedrock guardrail translations run through (both set, or translations go unfiltered). */
+  BEDROCK_GUARDRAIL_ID: string | undefined;
+  BEDROCK_GUARDRAIL_VERSION: string | undefined;
   TRANSLATION_MODEL_ID: string | undefined;
   /** The media bucket (s3 integration), for Transcribe job input. Absent in local dev. */
   MEDIA_BUCKET: string | undefined;
@@ -50,6 +53,8 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     SIGNING_SECRET: source.SIGNING_SECRET ?? (isDev(source) ? "dev-signing-secret" : ""),
     BEDROCK_REGION: optional("BEDROCK_REGION"),
     TRANSLATION_MODEL_ID: optional("BEDROCK_MODEL_ID") ?? optional("TRANSLATION_MODEL_ID"),
+    BEDROCK_GUARDRAIL_ID: optional("BEDROCK_GUARDRAIL_ID"),
+    BEDROCK_GUARDRAIL_VERSION: optional("BEDROCK_GUARDRAIL_VERSION"),
     REALTIME_HTTP_URL: optional("REALTIME_HTTP_URL"),
     REALTIME_WS_URL: optional("REALTIME_WS_URL"),
     REALTIME_REGION: optional("REALTIME_REGION"),
