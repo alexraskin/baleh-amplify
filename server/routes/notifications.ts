@@ -1,9 +1,11 @@
+import type { Env } from "../platform/env.ts";
+import type { Database, Statement } from "../platform/db.ts";
 import type {
   AppNotification,
   NotificationList,
   NotificationType,
 } from "../../shared/notifications.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json } from "../http.ts";
 import { pushNotifications, type CreatedNotification } from "../push.ts";
 import { notifyUsers } from "../rooms.ts";
@@ -95,7 +97,7 @@ export async function markAllNotificationsRead(request: Request, env: Env, auth:
   return new Response(null, { status: 204 });
 }
 
-const newId = `lower(hex(randomblob(16)))`;
+const newId = `replace(gen_random_uuid()::text, '-', '')`;
 
 /** Columns every insert below returns, so the new rows can also go out as pushes. */
 const returning = `returning "id", "userId", "type", "roomId", "actorId"`;
@@ -105,7 +107,7 @@ const returning = `returning "id", "userId", "type", "roomId", "actorId"`;
  * statement so it lands in the same batch as the invitation; pass its results to
  * `announceNotifications`.
  */
-export function invitationNotification(db: D1Database, invitationId: string) {
+export function invitationNotification(db: Database, invitationId: string) {
   return db
     .prepare(
       `insert into "notification" ("id", "userId", "type", "roomId", "actorId", "invitationId")
@@ -128,7 +130,7 @@ export function announceNotifications(env: Env, created: CreatedNotification[]) 
 }
 
 /** Inserts notifications and tells their recipients. Best effort: the change itself is done. */
-async function create(env: Env, statement: D1PreparedStatement) {
+async function create(env: Env, statement: Statement) {
   try {
     const { results } = await statement.all<CreatedNotification>();
     announceNotifications(env, results);

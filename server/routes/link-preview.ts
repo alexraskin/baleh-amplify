@@ -1,14 +1,19 @@
+import type { Env } from "../platform/env.ts";
 import type { LinkPreview } from "../../shared/messages.ts";
 import { splitLinks } from "../../shared/text.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json } from "../http.ts";
-import { appOrigins } from "../origins.ts";
+import { lookup } from "node:dns";
+import { isIP } from "node:net";
+
+import { Agent, fetch as undiciFetch } from "undici";
+
 import { requireMembership } from "../rooms.ts";
 import { messageAad, readText } from "../sealed.ts";
 import { assertWithinRateLimit, requireUser } from "../session.ts";
 
 /*
- * Title and description of the first link in a message, fetched by the Worker so the
+ * Title and description of the first link in a message, fetched by the server so the
  * viewer's IP never reaches the linked site. The URL always comes from the stored
  * message, never the request, so this isn't an open proxy. Text only: images would
  * either leak viewers' IPs or need proxying and re-encoding. Nothing is stored.
@@ -30,18 +35,55 @@ export function isFetchable(url: URL, env: Env): boolean {
   if (!host.includes(".") || /\.(localhost|local|internal|arpa|home|lan)\.?$/.test(host)) {
     return false;
   }
-  return !appOrigins(env).some((origin) => new URL(origin).hostname === host);
+  return new URL(env.APP_URL).hostname !== host;
 }
 
+/** Loopback, private, link-local, CGNAT, multicast and reserved ranges, v4 and v6. */
+export function isPrivateAddress(address: string): boolean {
+  if (isIP(address) === 6) {
+    const v6 = address.toLowerCase();
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
+    if (mapped) return isPrivateAddress(mapped[1]!);
+    return v6 === "::" || v6 === "::1" || /^(fc|fd|fe[89ab]|ff)/.test(v6) || v6.startsWith("64:ff9b:");
+  }
+  const [a = 0, b = 0] = address.split(".").map(Number);
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19))
+  );
+}
+
+/**
+ * Connections only to public addresses, checked on the address actually dialed, so a name
+ * that resolves (or rebinds) to 127.0.0.1 can't reach the runtime's local endpoints.
+ */
+const publicOnly = new Agent({
+  connect: {
+    lookup(hostname, options, callback) {
+      lookup(hostname, { ...options, all: true }, (error, addresses) => {
+        if (error) return callback(error, []);
+        const list = addresses as { address: string; family: number }[];
+        if (list.length === 0 || list.some((entry) => isPrivateAddress(entry.address))) {
+          return callback(new Error("Blocked address"), []);
+        }
+        callback(null, list);
+      });
+    },
+  },
+});
+
 /** Follows redirects by hand so every hop is checked. */
-async function fetchPage(start: URL, env: Env): Promise<Response | null> {
+async function fetchPage(start: URL, env: Env) {
   let url = start;
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!isFetchable(url, env)) return null;
-    const response = await fetch(url, {
+    const response = await undiciFetch(url, {
       redirect: "manual",
       signal,
+      dispatcher: publicOnly,
       headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0 (compatible; LinkPreview)" },
     });
     const location = response.headers.get("Location");
@@ -93,27 +135,25 @@ function clean(value: string | undefined, length: number): string | null {
   return chars.length > length ? `${chars.slice(0, length - 1).join("")}…` : text;
 }
 
+/** Attribute values of one tag, lower-cased names. */
+function attributes(tag: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+    found[match[1]!.toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
+  }
+  return found;
+}
+
 export async function extractPreview(html: Uint8Array): Promise<Omit<LinkPreview, "url"> | null> {
+  // Metadata lives in <head>; scanning the capped bytes as text is enough and never runs them.
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(html);
   const meta: Record<string, string> = {};
-  let title = "";
-  const rewriter = new HTMLRewriter()
-    .on("meta", {
-      element(element) {
-        const key = (
-          element.getAttribute("property") ?? element.getAttribute("name")
-        )?.toLowerCase();
-        const content = element.getAttribute("content");
-        if (key && content && !(key in meta)) meta[key] = content;
-      },
-    })
-    .on("title", {
-      text(chunk) {
-        title += chunk.text;
-      },
-    });
-  await rewriter
-    .transform(new Response(html, { headers: { "Content-Type": "text/html" } }))
-    .arrayBuffer();
+  for (const [tag] of text.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = attributes(tag);
+    const key = (attrs.property ?? attrs.name)?.toLowerCase();
+    if (key && attrs.content && !(key in meta)) meta[key] = attrs.content;
+  }
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1] ?? "";
   const preview = {
     title: clean(meta["og:title"] ?? meta["twitter:title"] ?? title, TITLE_LENGTH),
     description: clean(
@@ -157,7 +197,7 @@ export async function getLinkPreview(
       const response = await fetchPage(new URL(href), env);
       if (response?.ok && response.body) {
         if (response.headers.get("Content-Type")?.includes("text/html")) {
-          const found = await extractPreview(await readCapped(response.body));
+          const found = await extractPreview(await readCapped(response.body as ReadableStream<Uint8Array>));
           if (found) preview = { url: href, ...found };
         } else {
           await response.body.cancel();

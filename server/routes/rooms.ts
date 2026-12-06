@@ -1,3 +1,5 @@
+import type { Env } from "../platform/env.ts";
+import type { Database } from "../platform/db.ts";
 import { defaultLanguage, isLanguageCode } from "../../shared/languages.ts";
 import {
   createRoomSchema,
@@ -7,13 +9,12 @@ import {
   type RoomMember,
   type RoomSummary,
 } from "../../shared/rooms.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import { deleteRoomMedia } from "../media.ts";
 import {
   memberIds,
   notifyMembers,
-  notifyRoom,
   notifyUsers,
   requireMembership,
   requireModerator,
@@ -60,7 +61,7 @@ function toSummary(row: RoomRow): RoomSummary {
 const roomColumns = `r."id", r."name", m."role", r."avatarVersion", r."createdAt", r."updatedAt",
   (select count(*) from "roomMember" c where c."roomId" = r."id") as "memberCount"`;
 
-async function loadRoom(db: D1Database, roomId: string, userId: string): Promise<RoomDetail> {
+async function loadRoom(db: Database, roomId: string, userId: string): Promise<RoomDetail> {
   const [room, members] = await db.batch<RoomRow | MemberRow>([
     db
       .prepare(
@@ -156,7 +157,6 @@ export async function deleteRoom(request: Request, env: Env, auth: Auth, roomId:
 
   const members = await memberIds(env.DB, roomId);
   await env.DB.prepare(`delete from "room" where "id" = ?`).bind(roomId).run();
-  await notifyRoom(env, roomId, (room) => room.disconnectAll());
   notifyUsers(env, members, { type: "room-changed", roomId });
   // D1 cascades don't reach R2.
   await deleteRoomMedia(env, roomId);
@@ -196,7 +196,6 @@ export async function leaveRoom(request: Request, env: Env, auth: Auth, roomId: 
        where "id" = ?1 and not exists (select 1 from "roomMember" where "roomId" = ?1)`,
     ).bind(roomId),
   ]);
-  await notifyRoom(env, roomId, (room) => room.disconnectUser(user.id));
   // Remaining members, plus the leaver's other tabs.
   notifyMembers(env, roomId, { type: "room-changed", roomId }, [user.id]);
   if ((roomDeleted?.meta.changes ?? 0) > 0) await deleteRoomMedia(env, roomId);
@@ -225,7 +224,6 @@ export async function removeMember(
   await env.DB.prepare(`delete from "roomMember" where "roomId" = ? and "userId" = ?`)
     .bind(roomId, memberId)
     .run();
-  await notifyRoom(env, roomId, (room) => room.disconnectUser(memberId));
   notifyMembers(env, roomId, { type: "room-changed", roomId }, [memberId]);
   await notifyRemovedFromRoom(env, roomId, memberId, user.id);
   return new Response(null, { status: 204 });
@@ -259,7 +257,7 @@ export async function updateMember(
   return json(await loadRoom(env.DB, roomId, user.id));
 }
 
-async function memberRole(db: D1Database, roomId: string, userId: string) {
+async function memberRole(db: Database, roomId: string, userId: string) {
   const row = await db
     .prepare(`select "role" from "roomMember" where "roomId" = ? and "userId" = ?`)
     .bind(roomId, userId)

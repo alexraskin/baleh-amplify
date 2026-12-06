@@ -1,56 +1,181 @@
-import type { Auth } from "./auth.ts";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+
 import { HttpError } from "./http.ts";
 import { isTrustedOrigin } from "./origins.ts";
+import type { Env } from "./platform/env.ts";
 
-/**
- * Resolves the signed-in user from the session cookie. The user id always comes
- * from here, never from the request body or URL.
+/*
+ * Sign-in is the Amplify Gen 3 backend's (`<backend>/auth`). The browser sends the user's
+ * short-lived JWT as `Authorization: Bearer`; it's verified here against the backend's JWKS,
+ * so a request never waits on the auth service. The user id always comes from the token,
+ * never from the request body or URL.
  */
-export async function requireUser(auth: Auth, request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session) throw new HttpError(401, "Not signed in");
-  return session.user;
+
+/** The signed-in user as route code sees them: the token's identity plus the app profile. */
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  preferredLanguage: string;
+  avatarUrl: string | null;
 }
 
-/**
- * For writes to the user row: the session cookie cache still holds the old values, so
- * re-read the session from D1 and send the refreshed cache cookie with the response.
- */
-export async function withFreshSession(auth: Auth, request: Request, response: Response) {
-  const { headers } = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-    returnHeaders: true,
-  });
-  for (const cookie of headers.getSetCookie()) response.headers.append("Set-Cookie", cookie);
-  return response;
+/** Per request: who's calling, resolved once and only when a route asks. */
+export interface Auth {
+  user(): Promise<SessionUser | null>;
+  /** The request's Bearer token when it differs from the media cookie, so it can be refreshed. */
+  bearer: string | null;
 }
 
-/** Rejects state-changing requests whose Origin isn't ours (defence in depth over SameSite). */
-export function assertSameOrigin(request: Request, env: Env): void {
-  const origin = request.headers.get("Origin");
-  if (origin && !isTrustedOrigin(origin, env)) {
-    throw new HttpError(403, "Cross-origin request rejected");
+const jwks = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+function keySet(backendUrl: string) {
+  let set = jwks.get(backendUrl);
+  if (!set) {
+    set = createRemoteJWKSet(new URL(`${backendUrl}/auth/jwks`), { cacheMaxAge: 10 * 60_000 });
+    jwks.set(backendUrl, set);
+  }
+  return set;
+}
+
+interface Claims extends JWTPayload {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+}
+
+async function verify(env: Env, token: string): Promise<Claims | null> {
+  try {
+    const { payload } = await jwtVerify(token, keySet(env.BACKEND_URL), {
+      issuer: env.BACKEND_URL,
+      audience: env.BACKEND_URL,
+      clockTolerance: 5,
+    });
+    return typeof payload.sub === "string" ? (payload as Claims) : null;
+  } catch {
+    return null;
   }
 }
 
 /**
- * Per-user write cap (WRITE_LIMITER, 60/min per bucket). Every authenticated write calls this.
- * "costly" (messages, reactions, uploads, rooms, invitations) and "other" (everything else)
- * are counted apart, so receipts and settings can't starve sending. "preview" counts outbound
- * link-preview fetches (reads, but each one hits a third-party site).
+ * The app's row for this user, created on their first request. Email follows the token:
+ * an address change in the auth service reaches the profile on the next request.
+ */
+async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
+  const email = (claims.email ?? "").toLowerCase();
+  const name = (claims.name ?? "").trim() || email.split("@")[0] || "Member";
+  const row = await env.DB.prepare(
+    `insert into "user" ("id", "name", "email", "displayName")
+     values (?1, ?2, ?3, ?2)
+     on conflict ("id") do update set "email" = excluded."email", "updatedAt" = private.iso_now()
+       where "user"."email" is distinct from excluded."email"
+     returning "displayName", "preferredLanguage", "avatarUrl", "name"`,
+  )
+    .bind(claims.sub, name, email)
+    .first<{ displayName: string; preferredLanguage: string; avatarUrl: string | null; name: string }>();
+  const profile =
+    row ??
+    (await env.DB.prepare(
+      `select "displayName", "preferredLanguage", "avatarUrl", "name" from "user" where "id" = ?`,
+    )
+      .bind(claims.sub)
+      .first<{ displayName: string; preferredLanguage: string; avatarUrl: string | null; name: string }>());
+  if (!profile) throw new HttpError(401, "Not signed in");
+  return {
+    id: claims.sub,
+    email,
+    emailVerified: claims.email_verified === true,
+    ...profile,
+  };
+}
+
+/**
+ * Media the browser loads itself (images, audio) can't send a Bearer header, so the API also
+ * keeps the latest verified JWT in an HttpOnly cookie, scoped to /api. It is only accepted on
+ * GET and HEAD: writes need the header, so a cross-site form can't borrow the cookie.
+ */
+export function mediaCookieName(env: Env) {
+  return env.ENVIRONMENT === "development" ? "baleh-media" : "__Host-baleh-media";
+}
+
+function readCookie(request: Request, name: string) {
+  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return "";
+}
+
+export function createAuth(env: Env, request: Request): Auth {
+  let resolved: Promise<SessionUser | null> | undefined;
+  const header = request.headers.get("Authorization") ?? "";
+  const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const safe = request.method === "GET" || request.method === "HEAD";
+  const token = bearer || (safe ? readCookie(request, mediaCookieName(env)) : "");
+  return {
+    bearer: bearer && bearer !== readCookie(request, mediaCookieName(env)) ? bearer : null,
+    user() {
+      resolved ??= (async () => {
+        if (!token) return null;
+        const claims = await verify(env, token);
+        return claims ? loadProfile(env, claims) : null;
+      })();
+      return resolved;
+    },
+  };
+}
+
+/** The Set-Cookie that refreshes the media cookie, after a request proved its Bearer token. */
+export function mediaCookie(env: Env, token: string) {
+  const secure = env.ENVIRONMENT === "development" ? "" : "; Secure";
+  return `${mediaCookieName(env)}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=900${secure}`;
+}
+
+export async function requireUser(auth: Auth, _request?: Request): Promise<SessionUser> {
+  const user = await auth.user();
+  if (!user) throw new HttpError(401, "Not signed in");
+  return user;
+}
+
+/** Rejects state-changing requests whose Origin isn't ours (defence in depth). */
+export function assertSameOrigin(request: Request, env: Env): void {
+  const origin = request.headers.get("Origin");
+  if (origin && !isTrustedOrigin(origin, env, request)) {
+    throw new HttpError(403, "Cross-origin request rejected");
+  }
+}
+
+/** Writes per user per minute in each bucket. */
+const WRITES_PER_MINUTE = 60;
+
+/**
+ * Per-user write cap, a fixed one-minute window counted in Postgres. Every authenticated
+ * write calls this. "costly" (messages, reactions, uploads, rooms, invitations) and "other"
+ * (everything else) are counted apart, so receipts and settings can't starve sending.
+ * "preview" counts outbound link-preview fetches.
  */
 export async function assertWithinRateLimit(
   env: Env,
   userId: string,
-  bucket: "costly" | "other" | "preview" = "costly",
+  bucket: "costly" | "other" | "preview" | "typing" = "costly",
 ): Promise<void> {
-  const key = bucket === "costly" ? userId : `${userId}:${bucket}`;
-  const { success } = await env.WRITE_LIMITER.limit({ key });
-  if (!success) throw new HttpError(429, "Too many requests. Wait a moment and try again.");
+  const window = new Date().toISOString().slice(0, 16);
+  const row = await env.DB.prepare(
+    `insert into "rateLimit" ("key", "window", "count") values (?1, ?2, 1)
+     on conflict ("key", "window") do update set "count" = "rateLimit"."count" + 1
+     returning "count"`,
+  )
+    .bind(`${userId}:${bucket}`, window)
+    .first<{ count: number }>();
+  if ((row?.count ?? 0) > WRITES_PER_MINUTE) {
+    throw new HttpError(429, "Too many requests. Wait a moment and try again.");
+  }
 }
 
-/** Characters a user may send per UTC day. Caps translation spend (~$0.04/user/day worst case). */
+/** Characters a user may send per UTC day. Caps translation spend. */
 export const DAILY_CHARACTER_BUDGET = 50_000;
 
 /** Messages (text or image) a user may send per UTC day. */
@@ -68,10 +193,12 @@ export async function chargeDailyBudget(
   const day = new Date().toISOString().slice(0, 10);
   const row = await env.DB.prepare(
     `insert into "dailyUsage" ("userId", "day", "characters", "messages")
-     select ?1, ?2, ?3, 1 where ?3 <= ?4 and 1 <= ?5
+     select ?1, ?2, ?3::int, 1 where ?3::int <= ?4::int and 1 <= ?5::int
      on conflict ("userId", "day") do update
-       set "characters" = "characters" + excluded."characters", "messages" = "messages" + 1
-       where "characters" + excluded."characters" <= ?4 and "messages" + 1 <= ?5
+       set "characters" = "dailyUsage"."characters" + excluded."characters",
+           "messages" = "dailyUsage"."messages" + 1
+       where "dailyUsage"."characters" + excluded."characters" <= ?4
+         and "dailyUsage"."messages" + 1 <= ?5
      returning "characters"`,
   )
     .bind(userId, day, characters, DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT)

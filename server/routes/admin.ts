@@ -1,29 +1,28 @@
+import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+
+import type { Env } from "../platform/env.ts";
 import {
   adminUsageQuerySchema,
   type AdminAuditEntry,
   type AdminUsage,
 } from "../../shared/admin.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json } from "../http.ts";
 import { assertWithinRateLimit, DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT } from "../session.ts";
 
-async function adminIdentity(request: Request, env: Env, auth: Auth): Promise<string | null> {
-  // Bypass the cookie cache so a revoked session or disabled 2FA takes effect immediately.
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
+async function adminIdentity(_request: Request, env: Env, auth: Auth): Promise<string | null> {
+  const user = await auth.user();
+  if (!user) throw new HttpError(401, "Not signed in");
+  const grant = await env.DB.prepare(`select 1 from "adminAccount" where "userId" = ?`)
+    .bind(user.id)
+    .first();
+  if (!grant) return null;
+  // Admins need two-step sign-in on and a verified email, both held by the auth service.
+  const { data, error } = await createServerAdmin({ baseUrl: `${env.BACKEND_URL}/auth` }).getUser({
+    id: user.id,
   });
-  if (!session) throw new HttpError(401, "Not signed in");
-  const grant = await env.DB.prepare(
-    `select a."createdAt" from "adminAccount" a join "user" u on u."id" = a."userId"
-     where a."userId" = ? and u."twoFactorEnabled" = 1 and u."emailVerified" = 1`,
-  )
-    .bind(session.user.id)
-    .first<{ createdAt: string }>();
-  // Existing sessions must not gain privileges when an operator grants access.
-  if (!grant || !(new Date(session.session.createdAt).getTime() >= Date.parse(grant.createdAt)))
-    return null;
-  return session.user.id;
+  if (error) console.error("Admin check failed", error.code);
+  return data?.user?.twoFactorEnabled === true && data.user.emailVerified === true ? user.id : null;
 }
 
 async function requireAdmin(request: Request, env: Env, auth: Auth) {

@@ -1,4 +1,6 @@
-import { waitUntil } from "cloudflare:workers";
+import type { Env } from "../platform/env.ts";
+import type { Database } from "../platform/db.ts";
+import { defer } from "../platform/background.ts";
 
 import {
   createInvitationSchema,
@@ -8,7 +10,7 @@ import {
   type ReceivedInvitation,
   type SentInvitation,
 } from "../../shared/rooms.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import { isTrustedOrigin } from "../origins.ts";
 import { isMember, notifyMembers, notifyUsers, requireOwner } from "../rooms.ts";
@@ -26,14 +28,12 @@ type SessionUser = Awaited<ReturnType<typeof requireUser>>;
 /** The room's members see pending invitations and members change; the invitee their inbox. */
 function notifyInvitationChanged(env: Env, roomId: string, email: string) {
   notifyMembers(env, roomId, { type: "room-changed", roomId });
-  waitUntil(
-    (async () => {
+  defer(async () => {
       const invitee = await env.DB.prepare(`select "id" from "user" where "email" = ?`)
         .bind(email)
         .first<{ id: string }>();
       if (invitee) notifyUsers(env, [invitee.id], { type: "invitations-changed" });
-    })().catch((error: unknown) => console.error("Invitation notification failed", error)),
-  );
+  }, "Invitation notification");
 }
 
 interface InvitationRow {
@@ -97,7 +97,7 @@ const now = () => new Date().toISOString();
 /** Where links should point: the caller's origin when trusted (dev ports move), else the app URL. */
 function appOrigin(request: Request, env: Env): string {
   const origin = request.headers.get("Origin");
-  return origin && isTrustedOrigin(origin, env) ? origin : env.BETTER_AUTH_URL;
+  return origin && isTrustedOrigin(origin, env, request) ? origin : env.APP_URL;
 }
 
 export async function listRoomInvitations(request: Request, env: Env, auth: Auth, roomId: string) {
@@ -234,20 +234,20 @@ async function accept(env: Env, row: InvitationRow, userId: string) {
       .bind(acceptedAt, row.id)
       .run();
     await notifyMemberJoined(env, row.roomId, userId);
-    backfillTranslations(env.DB, env.TRANSLATIONS, userId, row.roomId);
+    backfillTranslations(env, userId, row.roomId);
   }
   notifyInvitationChanged(env, row.roomId, row.email);
   return json({ roomId: row.roomId });
 }
 
-async function findByToken(db: D1Database, token: string) {
+async function findByToken(db: Database, token: string) {
   return db
     .prepare(`${invitationSelect} where i."tokenHash" = ?`)
     .bind(await hashToken(token))
     .first<InvitationRow>();
 }
 
-async function findById(db: D1Database, id: string) {
+async function findById(db: Database, id: string) {
   return db.prepare(`${invitationSelect} where i."id" = ?`).bind(id).first<InvitationRow>();
 }
 

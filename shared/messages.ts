@@ -203,9 +203,9 @@ export interface PresenceUser {
 }
 
 export type ServerEvent =
+  /** Something happened in a room the user belongs to; `event` is what a room view handles. */
+  | { type: "room"; roomId: string; event: ServerEvent }
   | { type: "message-updated"; messageId: string }
-  /** Sent once on connect: who's online right now. */
-  | { type: "ready"; online: PresenceUser[] }
   | { type: "message"; message: Message }
   | { type: "typing"; userId: string; displayName: string; typing: boolean }
   | { type: "presence"; online: PresenceUser[] }

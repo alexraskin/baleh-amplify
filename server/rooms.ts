@@ -1,8 +1,9 @@
-import { waitUntil } from "cloudflare:workers";
-
 import type { ServerEvent } from "../shared/messages.ts";
 import type { RoomRole } from "../shared/rooms.ts";
-import { SESSION_ID_HEADER, USER_ID_HEADER, USER_NAME_HEADER } from "./chat-room.ts";
+import { defer } from "./platform/background.ts";
+import type { Database } from "./platform/db.ts";
+import type { Env } from "./platform/env.ts";
+import { publishToUsers } from "./platform/realtime.ts";
 import { HttpError } from "./http.ts";
 
 /*
@@ -19,7 +20,7 @@ export function toRole(value: string): RoomRole {
  * so room ids can't be probed.
  */
 export async function requireMembership(
-  db: D1Database,
+  db: Database,
   roomId: string,
   userId: string,
 ): Promise<RoomRole> {
@@ -31,19 +32,19 @@ export async function requireMembership(
   return toRole(row.role);
 }
 
-export async function requireOwner(db: D1Database, roomId: string, userId: string) {
+export async function requireOwner(db: Database, roomId: string, userId: string) {
   const role = await requireMembership(db, roomId, userId);
   if (role !== "owner") throw new HttpError(403, "Only the room owner can do that");
 }
 
 /** Owners and admins moderate: they promote members and delete messages. */
-export async function requireModerator(db: D1Database, roomId: string, userId: string) {
+export async function requireModerator(db: Database, roomId: string, userId: string) {
   const role = await requireMembership(db, roomId, userId);
   if (role === "member") throw new HttpError(403, "Only room owners and admins can do that");
   return role;
 }
 
-export async function isMember(db: D1Database, roomId: string, userId: string) {
+export async function isMember(db: Database, roomId: string, userId: string) {
   const row = await db
     .prepare(`select 1 from "roomMember" where "roomId" = ? and "userId" = ?`)
     .bind(roomId, userId)
@@ -51,42 +52,13 @@ export async function isMember(db: D1Database, roomId: string, userId: string) {
   return row !== null;
 }
 
-/** The room's Durable Object, which holds its live connections. */
-export function chatRoom(env: Env, roomId: string) {
-  return env.CHAT_ROOM.getByName(roomId);
-}
-
-/**
- * A user's own hub: every tab they have open, whatever page it's on. Reuses the
- * room object, which only fans out events; "user:" keeps it apart from room ids.
- */
-function userHub(env: Env, userId: string) {
-  return env.CHAT_ROOM.getByName(`user:${userId}`);
-}
-
-/**
- * Runs notification work after the response is sent, so a big room never slows
- * down the request that changed it. Best effort, like notifyRoom.
- */
-function inBackground(work: () => Promise<unknown>) {
-  waitUntil(work().catch((error: unknown) => console.error("User notification failed", error)));
-}
-
-async function fanOut(env: Env, userIds: Iterable<string>, event: ServerEvent) {
-  const results = await Promise.allSettled(
-    [...new Set(userIds)].map((userId) => userHub(env, userId).broadcast(event)),
-  );
-  for (const result of results) {
-    if (result.status === "rejected") console.error("User notification failed", result.reason);
-  }
-}
-
-/** Pushes an event to each user's open tabs. */
+/** Pushes an event to each user's open tabs, before the response goes out. Best effort. */
 export function notifyUsers(env: Env, userIds: Iterable<string>, event: ServerEvent) {
-  inBackground(() => fanOut(env, userIds, event));
+  const ids = [...userIds];
+  defer(() => publishToUsers(env, ids, event), "User notification");
 }
 
-export async function memberIds(db: D1Database, roomId: string) {
+export async function memberIds(db: Database, roomId: string) {
   const { results } = await db
     .prepare(`select "userId" from "roomMember" where "roomId" = ?`)
     .bind(roomId)
@@ -98,16 +70,17 @@ export async function memberIds(db: D1Database, roomId: string) {
  * Pushes an event to every member of a room (plus `alsoNotify`, e.g. someone who
  * just left), on whatever page they're on.
  */
-// ponytail: one DO request per member per event. Past a few hundred members, coalesce
-// room-activity in the room's DO and shard user hubs (fixed N hubs, sockets tagged by user).
+// ponytail: one publish per member per event. Past a few hundred members, publish to a room
+// channel instead (its authorizer would need membership, which the token doesn't carry).
 export function notifyMembers(
   env: Env,
   roomId: string,
   event: ServerEvent,
   alsoNotify: string[] = [],
 ) {
-  inBackground(async () =>
-    fanOut(env, [...(await memberIds(env.DB, roomId)), ...alsoNotify], event),
+  defer(
+    async () => publishToUsers(env, [...(await memberIds(env.DB, roomId)), ...alsoNotify], event),
+    "Room notification",
   );
 }
 
@@ -117,46 +90,22 @@ export function notifyMembers(
  */
 export function notifyProfileChanged(env: Env, userId: string) {
   notifyUsers(env, [userId], { type: "profile-changed" });
-  inBackground(async () => {
+  defer(async () => {
     const { results } = await env.DB.prepare(
       `select distinct b."userId" from "roomMember" a join "roomMember" b on b."roomId" = a."roomId"
        where a."userId" = ?`,
     )
       .bind(userId)
       .all<{ userId: string }>();
-    await fanOut(
+    await publishToUsers(
       env,
       results.map((row) => row.userId),
       { type: "room-changed" },
     );
-  });
+  }, "Profile notification");
 }
 
-/** Connects an authorized user's WebSocket to their own hub. */
-export function connectUserHub(env: Env, userId: string, displayName: string, sessionId: string) {
-  // A fresh request, so cookies never reach the Durable Object.
-  return userHub(env, userId).fetch("https://user-hub/connect", {
-    headers: {
-      Upgrade: "websocket",
-      [USER_ID_HEADER]: userId,
-      [SESSION_ID_HEADER]: sessionId,
-      [USER_NAME_HEADER]: encodeURIComponent(displayName),
-    },
-  });
-}
-
-/**
- * Tells the room's live connections about a membership change. Best effort:
- * D1 has already changed, and every request re-checks membership anyway.
- */
-export async function notifyRoom(
-  env: Env,
-  roomId: string,
-  action: (room: ReturnType<typeof chatRoom>) => Promise<void>,
-) {
-  try {
-    await action(chatRoom(env, roomId));
-  } catch (error) {
-    console.error("Room notification failed", error);
-  }
+/** Sends a room event to every member's channel; room views pick it out by roomId. */
+export function broadcastToRoom(env: Env, roomId: string, event: ServerEvent) {
+  notifyMembers(env, roomId, { type: "room", roomId, event });
 }

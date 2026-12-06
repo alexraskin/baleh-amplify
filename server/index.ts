@@ -1,8 +1,10 @@
-import pkg from "../package.json";
+import type { Env } from "./platform/env.ts";
+import pkg from "../package.json" with { type: "json" };
 import { getAdminAccess, getAdminUsage, getAdminAudit } from "./routes/admin.ts";
-import { type Auth, AUTH_BASE_PATH, getAuth, isSignUpEnabled } from "./auth.ts";
-import { deliverAccountEmails } from "./email.ts";
-import { deliverPushNotifications, drainPushDeadLetters } from "./push.ts";
+import { getLive, postRoomEvent } from "./routes/live.ts";
+import { runSweep } from "./sweep.ts";
+import { withDeferred } from "./platform/background.ts";
+import { createAuth, mediaCookie, type Auth } from "./session.ts";
 import { errorResponse, HttpError, json } from "./http.ts";
 import {
   acceptInvitation,
@@ -14,7 +16,7 @@ import {
   previewInvitation,
   revokeInvitation,
 } from "./routes/invitations.ts";
-import { cleanPublishedMedia, localUpload, sweepOrphanedUploads } from "./media.ts";
+import { localUpload } from "./media.ts";
 import {
   getAttachment,
   getVoice,
@@ -29,8 +31,6 @@ import {
   setRoomAvatar,
 } from "./routes/media.ts";
 import {
-  connectRoom,
-  connectUser,
   createMessage,
   deleteMessage,
   listMessages,
@@ -72,7 +72,6 @@ type Handler = (
 
 /**
  * Routes keyed by "METHOD /path", where `:name` segments become params.
- * Auth routes are delegated to Better Auth below.
  */
 const routes: Record<string, Handler> = {
   "GET /api/admin/access": (request, env, auth) => getAdminAccess(request, env, auth),
@@ -82,9 +81,8 @@ const routes: Record<string, Handler> = {
   "GET /api/config": (_request, env) =>
     json({
       version: pkg.version,
-      signUpEnabled: isSignUpEnabled(env),
-      vapidPublicKey: env.VAPID_PUBLIC_KEY || null,
-      turnstileSiteKey: (env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY) || null,
+      signUpEnabled: false,
+      vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
     }),
   "GET /api/languages": () => getLanguages(),
   "GET /api/me": (request, env, auth) => getMe(request, env, auth),
@@ -158,9 +156,10 @@ const routes: Record<string, Handler> = {
   "GET /api/attachments/:attachmentId": (request, env, auth, { attachmentId }) =>
     getAttachment(request, env, auth, attachmentId!),
   "PUT /api/uploads/:token": (request, env, _auth, { token }) => localUpload(request, env, token!),
-  "GET /api/ws": (request, env, auth) => connectUser(request, env, auth),
-  "GET /api/rooms/:roomId/ws": (request, env, auth, { roomId }) =>
-    connectRoom(request, env, auth, roomId!),
+  "GET /api/live": (request, env, auth) => getLive(request, env, auth),
+  "POST /api/rooms/:roomId/events": (request, env, auth, { roomId }) =>
+    postRoomEvent(request, env, auth, roomId!),
+  "POST /api/internal/sweep": (request, env) => runSweep(request, env),
 
   "GET /api/invitations": (request, env, auth) => listMyInvitations(request, env, auth),
   "POST /api/invitations/:id/accept": (request, env, auth, { id }) =>
@@ -206,33 +205,23 @@ function matchPath(segments: string[], parts: string[]): Params | null {
   return params;
 }
 
-async function handle(request: Request, env: Env, session: D1DatabaseSession): Promise<Response> {
-  const { pathname } = new URL(request.url);
-  // Better Auth needs a full D1Database (it sniffs for exec), so it stays on the primary.
-  const auth = getAuth(env);
-
-  if (pathname === AUTH_BASE_PATH || pathname.startsWith(`${AUTH_BASE_PATH}/`)) {
-    return auth.handler(request);
-  }
-
-  // Route code only uses prepare and batch, which sessions support.
-  const sessionEnv: Env = { ...env, DB: session as unknown as D1Database };
-
-  const parts = pathname.split("/");
+async function route(request: Request, env: Env, auth: Auth): Promise<Response> {
+  const parts = new URL(request.url).pathname.split("/");
   let pathMatched = false;
-  for (const route of compiled) {
-    const params = matchPath(route.segments, parts);
+  for (const compiledRoute of compiled) {
+    const params = matchPath(compiledRoute.segments, parts);
     if (!params) continue;
-    if (route.method === request.method) return route.handler(request, sessionEnv, auth, params);
+    if (compiledRoute.method === request.method) {
+      return compiledRoute.handler(request, env, auth, params);
+    }
     pathMatched = true;
   }
-
   if (pathMatched) throw new HttpError(405, "Method not allowed");
   throw new HttpError(404, "Not found");
 }
 
-// public/_headers doesn't reach /api/* (the Worker runs first), so API responses get
-// their own. Ones already set win, e.g. the sandbox CSP on served media.
+// The static site has no response headers of its own (Amplify serves it), but the API does.
+// Ones already set win, e.g. the sandbox CSP on served media.
 const securityHeaders: Record<string, string> = {
   "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
@@ -242,8 +231,6 @@ const securityHeaders: Record<string, string> = {
 };
 
 function withSecurityHeaders(response: Response): Response {
-  // WebSocket upgrades carry the socket on the response; leave them untouched.
-  if (response.status === 101) return response;
   // Copy first: headers on redirects and some upstream responses are immutable.
   const secured = new Response(response.body, response);
   for (const [name, value] of Object.entries(securityHeaders)) {
@@ -252,42 +239,24 @@ function withSecurityHeaders(response: Response): Response {
   return secured;
 }
 
-export { ChatRoom } from "./chat-room.ts";
-
-export default {
-  async fetch(request, env) {
-    // D1 read replication: every request starts on the primary, so membership and role
-    // checks see removals and demotions, and later reads in the request (which may hit a
-    // replica) are at least that fresh. Client bookmarks only guarantee a lower bound,
-    // which can be older than a removal, so they aren't accepted.
-    // https://developers.cloudflare.com/d1/best-practices/read-replication/#use-sessions-api
-    const session = env.DB.withSession("first-primary");
-    let response: Response;
-    try {
-      response = await handle(request, env, session);
-    } catch (error) {
-      response = errorResponse(error);
-    }
-    // Someone opened an API URL in the browser (e.g. an attachment in a new tab):
-    // send them to a page instead of raw JSON. fetch() calls are never "navigate".
-    if (!response.ok && request.headers.get("Sec-Fetch-Mode") === "navigate") {
-      const page = response.status === 401 ? "/login" : "/not-found";
-      return withSecurityHeaders(Response.redirect(new URL(page, request.url).href, 302));
-    }
-    return withSecurityHeaders(response);
-  },
-  async queue(batch, env) {
-    switch (batch.queue) {
-      case "baleh-push-notifications":
-        return deliverPushNotifications(batch, env);
-      case "baleh-push-notifications-dlq":
-        return drainPushDeadLetters(batch);
-      default:
-        return deliverAccountEmails(batch, env);
-    }
-  },
-  async scheduled(_controller, env) {
-    await sweepOrphanedUploads(env);
-    await cleanPublishedMedia(env);
-  },
-} satisfies ExportedHandler<Env>;
+/** Answers one API request, after any work it deferred (Lambda freezes once it responds). */
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const auth = createAuth(env, request);
+  let response: Response;
+  try {
+    response = await withDeferred(() => route(request, env, auth));
+  } catch (error) {
+    response = errorResponse(error);
+  }
+  // Someone opened an API URL in the browser (e.g. an attachment in a new tab):
+  // send them to a page instead of raw JSON. fetch() calls are never "navigate".
+  if (!response.ok && request.headers.get("Sec-Fetch-Mode") === "navigate") {
+    const page = response.status === 401 ? "/login" : "/not-found";
+    return withSecurityHeaders(Response.redirect(new URL(page, request.url).href, 302));
+  }
+  const secured = withSecurityHeaders(response);
+  if (auth.bearer && response.status !== 401 && (await auth.user())) {
+    secured.headers.append("Set-Cookie", mediaCookie(env, auth.bearer));
+  }
+  return secured;
+}

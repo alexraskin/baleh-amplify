@@ -1,10 +1,11 @@
+import type { Env } from "../platform/env.ts";
 import {
   notificationPreferencesSchema,
   pushSubscriptionSchema,
   removePushSubscriptionSchema,
   type NotificationPreferences,
 } from "../../shared/push.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import { vapidKeys } from "../push.ts";
 import { assertSameOrigin, assertWithinRateLimit, requireUser } from "../session.ts";
@@ -49,7 +50,7 @@ async function assertValidKeys(p256dh: string, auth: string) {
     if (base64UrlToBytes(auth).length !== 16) throw new Error("auth");
     await crypto.subtle.importKey(
       "raw",
-      base64UrlToBytes(p256dh),
+      base64UrlToBytes(p256dh) as Uint8Array<ArrayBuffer>,
       { name: "ECDH", namedCurve: "P-256" },
       false,
       [],

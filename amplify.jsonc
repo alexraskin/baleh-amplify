@@ -16,7 +16,9 @@
       "appName": "Baleh",
       "emailAndPassword": {
         "enabled": true,
-        "requireEmailVerification": true,
+        // Invite-only, no email yet: accounts are created in the Amplify console (or
+        // `aws amplifygen3 backend user create --email-verified`), never by sign-up.
+        "disableSignUp": true,
         "minPasswordLength": 8,
         "maxPasswordLength": 128
       },

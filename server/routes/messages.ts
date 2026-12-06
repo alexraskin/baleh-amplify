@@ -16,13 +16,8 @@ import {
 } from "../../shared/messages.ts";
 import { normalizeForSearch } from "../../shared/search.ts";
 import type { Attachment } from "../../shared/media.ts";
-import type { Auth } from "../auth.ts";
-import {
-  ROOM_ID_HEADER,
-  SESSION_ID_HEADER,
-  USER_ID_HEADER,
-  USER_NAME_HEADER,
-} from "../chat-room.ts";
+import { defer } from "../platform/background.ts";
+import type { Env } from "../platform/env.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import {
   deletePrefix,
@@ -33,20 +28,16 @@ import {
 } from "../media.ts";
 import { pushNewMessage } from "../push.ts";
 import { messageAad, readText, seal, translationAad } from "../sealed.ts";
-import {
-  chatRoom,
-  connectUserHub,
-  notifyMembers,
-  notifyRoom,
-  requireMembership,
-} from "../rooms.ts";
+import { broadcastToRoom, notifyMembers, requireMembership } from "../rooms.ts";
 import {
   assertSameOrigin,
   assertWithinRateLimit,
   chargeDailyBudget,
   requireUser,
+  type Auth,
 } from "../session.ts";
-import type { TranslationJob } from "../translation.ts";
+import { transcribeMessage } from "../transcription.ts";
+import { translateMessage } from "../translation.ts";
 
 interface MessageRow {
   id: string;
@@ -130,20 +121,20 @@ const messageSelect = `select m."id", m."roomId", m."senderId", u."displayName" 
     m."originalText" as "text", m."sealedText", m."originalLanguage" as "language", m."clientId", m."createdAt",
     m."deletedAt", m."deletedBy",
     (select "status" from "messageTranscription" where "messageId" = m."id") as "transcription",
-    (select json_group_array(json_object('language', t."targetLanguage", 'status', t."status",
-        'text', t."translatedText", 'sealed', t."sealedText"))
+    (select coalesce(json_agg(json_build_object('language', t."targetLanguage", 'status', t."status",
+        'text', t."translatedText", 'sealed', t."sealedText"))::text, '[]')
       from "messageTranslation" t where t."messageId" = m."id") as "translations",
-    (select json_group_array(json_object('id', a."id", 'contentType', a."contentType",
-        'size', a."fileSize", 'width', a."width", 'height', a."height"))
+    (select coalesce(json_agg(json_build_object('id', a."id", 'contentType', a."contentType",
+        'size', a."fileSize", 'width', a."width", 'height', a."height"))::text, '[]')
       from "attachment" a where a."messageId" = m."id") as "attachments",
-    (select json_object('id', p."id", 'senderId', p."senderId", 'senderName', pu."displayName",
+    (select json_build_object('id', p."id", 'senderId', p."senderId", 'senderName', pu."displayName",
         'text', substr(p."originalText", 1, ${REPLY_PREVIEW_LENGTH}), 'sealed', p."sealedText",
         'language', p."originalLanguage",
         'hasImage', exists (select 1 from "attachment" pa where pa."messageId" = p."id"),
-        'deleted', p."deletedAt" is not null)
+        'deleted', p."deletedAt" is not null)::text
       from "message" p left join "user" pu on pu."id" = p."senderId"
       where p."id" = m."replyToId") as "replyTo",
-    (select json_group_array(json_object('userId', r."userId", 'emoji', r."emoji"))
+    (select coalesce(json_agg(json_build_object('userId', r."userId", 'emoji', r."emoji"))::text, '[]')
       from (select * from "messageReaction" where "messageId" = m."id" order by "createdAt") r)
       as "reactions"
   from "message" m
@@ -382,7 +373,7 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
     ),
     env.DB.prepare(
       `insert into "messageTranslation" ("id", "messageId", "targetLanguage", "createdAt", "updatedAt")
-       select lower(hex(randomblob(16))), ?1, u."preferredLanguage", ?2, ?2
+       select replace(gen_random_uuid()::text, '-', ''), ?1, u."preferredLanguage", ?2, ?2
        from "roomMember" rm join "user" u on u."id" = rm."userId"
        where rm."roomId" = ?3 and u."preferredLanguage" != ?4 and ?5 != ''
          and exists (select 1 from "message" where "id" = ?1 and "clientId" = ?6)
@@ -391,7 +382,7 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
     ).bind(id, createdAt, roomId, language, text, clientId),
     // Recent activity sorts the room list.
     env.DB.prepare(
-      `update "room" set "updatedAt" = max("updatedAt", ?1)
+      `update "room" set "updatedAt" = greatest("updatedAt", ?1)
        where "id" = ?2 and exists (select 1 from "message" where "id" = ?3)`,
     ).bind(createdAt, roomId, id),
   ];
@@ -439,34 +430,13 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
   const message = await toMessage(env, row);
   if (isNew) {
     // The original goes out first; translations follow as they finish.
-    try {
-      await chatRoom(env, roomId).broadcast({ type: "message", message });
-    } catch (error) {
-      // The message is saved; clients pick it up when they next sync.
-      console.error("Broadcast failed", error);
-    }
+    broadcastToRoom(env, roomId, { type: "message", message });
     notifyMembers(env, roomId, { type: "room-activity", roomId, updatedAt: message.createdAt });
     pushNewMessage(env, roomId, message.id, user.id);
-    if (voice) {
-      try {
-        await env.TRANSLATIONS.send({ type: "transcribe", messageId: message.id });
-      } catch {
-        console.error("Transcription enqueue failed");
-      }
-    }
+    if (voice) defer(() => transcribeMessage(env, message.id), "Transcription");
     if (message.translations.length > 0) {
-      const job: TranslationJob = {
-        messageId: message.id,
-        roomId,
-        sourceLanguage: message.language,
-        targetLanguages: message.translations.map((translation) => translation.language),
-      };
-      try {
-        await env.TRANSLATIONS.send(job);
-      } catch (error) {
-        // The pending rows stay behind; the translator's sweeper republishes them.
-        console.error("Translation enqueue failed", error);
-      }
+      // Pending rows stay behind if this runs out of time; the scheduled sweep finishes them.
+      defer(() => translateMessage(env, message.id), "Translation");
     }
   }
   // A retry of an earlier send gets the original back.
@@ -515,9 +485,7 @@ export async function deleteMessage(
   await deletePrefix(env, `attachments/${roomId}/${messageId}/`);
   await deletePrefix(env, `voice/${roomId}/${messageId}/`);
   await deletePrefix(env, `uploads/voice/${roomId}/${messageId}/`);
-  await notifyRoom(env, roomId, (room) =>
-    room.broadcast({ type: "message-deleted", messageId, deletedAt, deletedBy: user.id }),
-  );
+  broadcastToRoom(env, roomId, { type: "message-deleted", messageId, deletedAt, deletedBy: user.id });
   return new Response(null, { status: 204 });
 }
 
@@ -550,7 +518,7 @@ export async function setReaction(
          select ?1, ?2, ?3, ?4 where exists
            (select 1 from "message" where "id" = ?1 and "deletedAt" is null)
          on conflict ("messageId", "userId") do update set "emoji" = excluded."emoji"
-           where "emoji" != excluded."emoji"`,
+           where "messageReaction"."emoji" != excluded."emoji"`,
       )
         .bind(messageId, user.id, emoji, new Date().toISOString())
         .run()
@@ -558,51 +526,8 @@ export async function setReaction(
         .bind(messageId, user.id)
         .run();
   if (meta.changes > 0) {
-    await notifyRoom(env, roomId, (room) =>
-      room.broadcast({ type: "reaction", messageId, userId: user.id, emoji }),
-    );
+    broadcastToRoom(env, roomId, { type: "reaction", messageId, userId: user.id, emoji });
   }
   return new Response(null, { status: 204 });
 }
 
-/** The signed-in user's own socket, open on every page: room and invitation changes. */
-export async function connectUser(request: Request, env: Env, auth: Auth) {
-  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-    throw new HttpError(426, "Expected a WebSocket upgrade");
-  }
-  assertSameOrigin(request, env);
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
-  if (!session) throw new HttpError(401, "Not signed in");
-  const user = session.user;
-  return connectUserHub(env, user.id, user.displayName, session.session.id);
-}
-
-/** Authorizes a WebSocket upgrade and hands it to the room's Durable Object. */
-export async function connectRoom(request: Request, env: Env, auth: Auth, roomId: string) {
-  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-    throw new HttpError(426, "Expected a WebSocket upgrade");
-  }
-  // Browsers always send Origin on WebSocket handshakes; this blocks cross-site hijacking.
-  assertSameOrigin(request, env);
-  const session = await auth.api.getSession({
-    headers: request.headers,
-    query: { disableCookieCache: true },
-  });
-  if (!session) throw new HttpError(401, "Not signed in");
-  const user = session.user;
-  await requireMembership(env.DB, roomId, user.id);
-
-  // A fresh request, so cookies never reach the Durable Object.
-  return chatRoom(env, roomId).fetch("https://chat-room/connect", {
-    headers: {
-      Upgrade: "websocket",
-      [USER_ID_HEADER]: user.id,
-      [SESSION_ID_HEADER]: session.session.id,
-      [ROOM_ID_HEADER]: roomId,
-      [USER_NAME_HEADER]: encodeURIComponent(user.displayName),
-    },
-  });
-}

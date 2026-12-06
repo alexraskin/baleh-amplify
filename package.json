@@ -5,7 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "tsc -b && vite build && node scripts/build-server.ts"
+    "build": "tsc -b && vite build && node scripts/build-server.ts",
+    "dev": "node scripts/dev.ts"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.155",
@@ -15,6 +16,7 @@
     "@aws-amplifygen3/postgrest-js": "^1.0.0",
     "@aws-sdk/client-s3": "^3.1185.0",
     "@aws-sdk/client-sesv2": "^3.1185.0",
+    "@aws-sdk/client-transcribe": "^3.1185.0",
     "@aws-sdk/credential-providers": "^3.1185.0",
     "@aws-sdk/s3-request-presigner": "^3.1185.0",
     "@block65/webcrypto-web-push": "^2.0.0",
@@ -25,6 +27,7 @@
     "ai": "^7.1.1",
     "aws4fetch": "^1.0.20",
     "clsx": "^2.1.1",
+    "jose": "^6.3.0",
     "lucide-react": "^1.70.0",
     "pg": "^8.23.1",
     "react": "^19.3.1",
@@ -32,6 +35,7 @@
     "react-router": "^8.5.1",
     "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.0",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

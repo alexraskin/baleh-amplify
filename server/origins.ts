@@ -1,29 +1,21 @@
+import type { Env } from "./platform/env.ts";
+
 /** Hosts trusted on any port in development, since Vite moves ports when one is taken. */
 const devHosts = ["localhost", "127.0.0.1"];
 
-/** The app's origin plus its www. alias, which serves the same Worker. */
-export function appOrigins(env: Env): string[] {
-  const url = new URL(env.BETTER_AUTH_URL);
-  const www = new URL(url);
-  www.hostname = url.hostname.startsWith("www.") ? url.hostname.slice(4) : `www.${url.hostname}`;
-  return [url.origin, www.origin];
-}
-
-export function isTrustedOrigin(origin: string, env: Env): boolean {
-  if (appOrigins(env).includes(origin)) return true;
-  if (env.ENVIRONMENT !== "development") return false;
+/**
+ * Whether a browser Origin is this site: the configured APP_URL, or the host the request was
+ * made to (preview deployments get their own URLs). Anything else is cross-site.
+ */
+export function isTrustedOrigin(origin: string, env: Env, request?: Request): boolean {
+  let url: URL;
   try {
-    return devHosts.includes(new URL(origin).hostname);
+    url = new URL(origin);
   } catch {
     return false;
   }
-}
-
-/** Origin patterns in Better Auth's `trustedOrigins` format. */
-export function trustedOriginPatterns(env: Env): string[] {
-  const patterns = appOrigins(env);
-  if (env.ENVIRONMENT === "development") {
-    patterns.push(...devHosts.map((host) => `http://${host}:*`));
-  }
-  return patterns;
+  if (url.origin === new URL(env.APP_URL).origin) return true;
+  const host = request?.headers.get("X-Forwarded-Host") ?? request?.headers.get("Host");
+  if (host && url.host === host && url.protocol === "https:") return true;
+  return env.ENVIRONMENT === "development" && devHosts.includes(url.hostname);
 }

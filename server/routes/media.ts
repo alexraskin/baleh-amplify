@@ -1,5 +1,7 @@
+import type { Env } from "../platform/env.ts";
+import type { Database } from "../platform/db.ts";
 import { completeUploadSchema, uploadRequestSchema } from "../../shared/media.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import {
   createUpload,
@@ -14,7 +16,6 @@ import {
   assertSameOrigin,
   assertWithinRateLimit,
   requireUser,
-  withFreshSession,
 } from "../session.ts";
 
 /*
@@ -76,7 +77,7 @@ export async function setAvatar(request: Request, env: Env, auth: Auth) {
     .run();
   if (previous?.avatarKey !== claim.key) await deleteObject(env, previous?.avatarKey);
   notifyProfileChanged(env, user.id);
-  return withFreshSession(auth, request, json({ avatarUrl }));
+  return json({ avatarUrl });
 }
 
 export async function removeAvatar(request: Request, env: Env, auth: Auth) {
@@ -93,7 +94,7 @@ export async function removeAvatar(request: Request, env: Env, auth: Auth) {
     .run();
   await deleteObject(env, row?.avatarKey);
   notifyProfileChanged(env, user.id);
-  return withFreshSession(auth, request, new Response(null, { status: 204 }));
+  return new Response(null, { status: 204 });
 }
 
 /** Visible to the person and anyone sharing a room with them. */
@@ -181,7 +182,7 @@ function roomAvatarKey(roomId: string, version: string) {
 
 const legacyRoomAvatarKey = (roomId: string) => `rooms/${roomId}/avatar`;
 
-async function currentRoomAvatarVersion(db: D1Database, roomId: string) {
+async function currentRoomAvatarVersion(db: Database, roomId: string) {
   const row = await db
     .prepare(`select "avatarVersion" from "room" where "id" = ?`)
     .bind(roomId)

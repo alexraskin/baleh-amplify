@@ -1,5 +1,6 @@
+import type { Env } from "./platform/env.ts";
 import { deletePrefix, deleteRoomMedia, stagingKey } from "./media.ts";
-import { notifyMembers, notifyRoom } from "./rooms.ts";
+import { notifyMembers } from "./rooms.ts";
 
 /**
  * Account deletion, run by Better Auth just before it deletes the user row. That
@@ -37,7 +38,7 @@ export async function deleteAccountData(env: Env, userId: string) {
     db
       .prepare(
         `delete from "room"
-         where "id" in (select value from json_each(?))
+         where "id" in (select value from jsonb_array_elements_text(?::jsonb) as j(value))
            and not exists (select 1 from "roomMember" where "roomId" = "room"."id")
          returning "id"`,
       )
@@ -45,16 +46,14 @@ export async function deleteAccountData(env: Env, userId: string) {
   ]);
   const deletedRooms = new Set(((deleted?.results ?? []) as { id: string }[]).map((row) => row.id));
 
-  // D1 cascades don't reach R2 or live connections. Best effort from here on.
+  // Database cascades don't reach S3. Best effort from here on.
   await Promise.all([
     deletePrefix(env, `avatars/${userId}/`),
     deletePrefix(env, stagingKey(`avatars/${userId}/`)),
     ...roomIds.map(async (roomId) => {
       if (deletedRooms.has(roomId)) {
-        await notifyRoom(env, roomId, (room) => room.disconnectAll());
         await deleteRoomMedia(env, roomId);
       } else {
-        await notifyRoom(env, roomId, (room) => room.disconnectUser(userId));
         // Members refetch, so their name becomes "former member".
         notifyMembers(env, roomId, { type: "room-changed", roomId });
       }

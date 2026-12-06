@@ -1,7 +1,7 @@
 /*
- * Message text at rest: AES-256-GCM with a key the Workers hold (MESSAGE_KEY), so a D1
- * export or backup doesn't contain conversations. This is not end-to-end encryption; the
- * Workers still see plaintext (they have to, to translate it).
+ * Message text at rest: AES-256-GCM with a key only the server holds (MESSAGE_KEY, an
+ * Amplify secret), so a database export or backup doesn't contain conversations. This is not
+ * end-to-end encryption; the server still sees plaintext (it has to, to translate it).
  *
  * Format: "v1:" + base64(iv || ciphertext). The associated data names the row the text
  * belongs to, so a ciphertext copied into another row fails to open.
@@ -10,13 +10,16 @@
 const VERSION = "v1:";
 const IV_BYTES = 12;
 
-/** The Secrets Store binding (shared by both Workers). */
-export type MessageKey = SecretsStoreSecret | undefined;
+/** Where the key comes from: read once per process. */
+export interface KeySource {
+  get(): Promise<string | undefined>;
+}
+export type MessageKey = KeySource | undefined;
 
 // One Secrets Store read and key import per binding per isolate, not per message.
-const keys = new WeakMap<SecretsStoreSecret, Promise<CryptoKey>>();
+const keys = new WeakMap<KeySource, Promise<CryptoKey>>();
 
-async function importKey(binding: SecretsStoreSecret) {
+async function importKey(binding: KeySource) {
   const secret = await binding.get();
   // Fail closed: without a key nothing is written, rather than written in the clear.
   if (!secret) throw new Error("MESSAGE_KEY is not set");

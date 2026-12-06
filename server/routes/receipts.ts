@@ -1,7 +1,9 @@
+import type { Env } from "../platform/env.ts";
+import type { Database } from "../platform/db.ts";
 import { receiptSchema, type MessageReceipt } from "../../shared/messages.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
-import { chatRoom, requireMembership } from "../rooms.ts";
+import { broadcastToRoom, requireMembership } from "../rooms.ts";
 import { assertSameOrigin, assertWithinRateLimit, requireUser } from "../session.ts";
 
 /** The SQL form of `messageCursor()` in shared/messages.ts. */
@@ -13,7 +15,7 @@ interface Watermarks {
   readThrough: string | null;
 }
 
-async function cursorOf(db: D1Database, roomId: string, messageId: string | undefined) {
+async function cursorOf(db: Database, roomId: string, messageId: string | undefined) {
   if (!messageId) return null;
   const row = await db
     .prepare(`select ${cursorSql} as "cursor" from "message" m where m."id" = ? and m."roomId" = ?`)
@@ -63,7 +65,7 @@ export async function acknowledge(request: Request, env: Env, auth: Auth, roomId
   // one, not their own, and not from before they joined. The cursor comparison alone can't
   // use an index, so the createdAt bounds (a cursor's first 24 chars) keep the scan to the
   // window instead of the whole history since joining.
-  const newToUser = `m."roomId" = ?1 and m."createdAt" >= max(?2, substr(?5, 1, 24))
+  const newToUser = `m."roomId" = ?1 and m."createdAt" >= greatest(?2, substr(?5, 1, 24))
     and m."createdAt" <= substr(?6, 1, 24)
     and (m."senderId" is null or m."senderId" != ?3)`;
 
@@ -84,8 +86,8 @@ export async function acknowledge(request: Request, env: Env, auth: Auth, roomId
     // max() keeps a slower, older acknowledgement from moving a watermark back.
     env.DB.prepare(
       `update "roomMember" set
-         "deliveredThrough" = max(coalesce("deliveredThrough", ''), ?3),
-         "readThrough" = nullif(max(coalesce("readThrough", ''), ?4), '')
+         "deliveredThrough" = greatest(coalesce("deliveredThrough", ''), ?3),
+         "readThrough" = nullif(greatest(coalesce("readThrough", ''), ?4), '')
        where "roomId" = ?1 and "userId" = ?2
        returning "deliveredThrough", "readThrough"`,
     ).bind(roomId, user.id, delivered, read ?? ""),
@@ -95,12 +97,7 @@ export async function acknowledge(request: Request, env: Env, auth: Auth, roomId
     | Pick<Watermarks, "deliveredThrough" | "readThrough">
     | undefined;
   if (updated) {
-    try {
-      await chatRoom(env, roomId).broadcast({ type: "receipts", userId: user.id, ...updated });
-    } catch (error) {
-      // Saved; senders see it next time they load the room.
-      console.error("Receipt broadcast failed", error);
-    }
+    broadcastToRoom(env, roomId, { type: "receipts", userId: user.id, ...updated });
   }
   return new Response(null, { status: 204 });
 }

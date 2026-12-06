@@ -1,19 +1,22 @@
+import type { Env } from "./platform/env.ts";
+import type { Database } from "./platform/db.ts";
 import { buildPushPayload, type VapidKeys } from "@block65/webcrypto-web-push";
-import { waitUntil } from "cloudflare:workers";
+import { defer } from "./platform/background.ts";
 import { z } from "zod";
 
 import { defaultLanguage, isLanguageCode, type LanguageCode } from "../shared/languages.ts";
 import type { PushPayload } from "../shared/push.ts";
-import { chatRoom, memberIds } from "./rooms.ts";
+import { activeUserIds } from "./presence.ts";
+import { memberIds } from "./rooms.ts";
 
 /*
  * Browser push (Web Push with VAPID, RFC 8291/8292).
  *
- * Producers run after the response (never holding up a message) and put one job per
- * recipient on PUSH_NOTIFICATIONS. A recipient gets a job only if they have a
- * subscription, want that kind, and aren't looking at the room right now. This
- * Worker's queue handler re-checks the job, renders it in the recipient's language
- * and posts it, encrypted, to each of their browsers' push services.
+ * Producers run alongside the request, after its own work, and make one job per recipient.
+ * A recipient gets a job only if they have a subscription, want that kind, and aren't
+ * looking at the room right now. Each job is re-checked, rendered in the recipient's
+ * language and posted, encrypted, to each of their browsers' push services. A push that
+ * fails is dropped: a late notification is worse than none.
  *
  * Payloads name the sender and room, never message text. Subscription endpoints and
  * keys are never logged.
@@ -64,7 +67,7 @@ interface Candidate {
 
 /**
  * Queues pushes for candidates who have a browser subscribed, want this kind, aren't
- * viewing the room, and are under the per-room rate limit. Best effort, in the background.
+ * viewing the room, and are under the per-room rate limit. Best effort.
  */
 function enqueue(
   env: Env,
@@ -74,14 +77,13 @@ function enqueue(
   load: () => Promise<Candidate[]>,
 ) {
   if (!vapidKeys(env)) return;
-  waitUntil(
-    (async () => {
+  defer(async () => {
       const candidates = await load();
       if (candidates.length === 0) return;
 
       const column = preferenceFor[kind];
       const { results } = await env.DB.prepare(
-        `select c.value as "userId" from json_each(?) c
+        `select c.value as "userId" from jsonb_array_elements_text(?::jsonb) as c(value)
          left join "notificationPreference" p on p."userId" = c.value
          where coalesce(p."${column}", 1) = 1
            and exists (select 1 from "pushSubscription" s where s."userId" = c.value)`,
@@ -94,27 +96,27 @@ function enqueue(
       const jobs: PushJob[] = [];
       for (const { userId } of results) {
         if (active.has(userId)) continue;
-        const { success } = await env.PUSH_LIMITER.limit({ key: `${userId}:${roomId}` });
-        if (!success) continue;
+        if (!(await underPushLimit(env, userId, roomId))) continue;
         const sourceId = candidates.find((c) => c.userId === userId)!.sourceId;
         jobs.push({ id: `${kind}:${sourceId}:${userId}`, kind, userId, roomId, actorId, sourceId });
       }
-      // sendBatch takes at most 100 messages.
-      for (let i = 0; i < jobs.length; i += 100) {
-        await env.PUSH_NOTIFICATIONS.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
-      }
-    })().catch((error: unknown) => console.error("Couldn't queue push notifications", kind, error)),
-  );
+      const vapid = vapidKeys(env)!;
+      await Promise.all(jobs.map((job) => deliver(env, vapid, job, 1)));
+  }, `Push (${kind})`);
 }
 
-/** Users with the room open in a visible tab. Approximate; on failure, nobody. */
-async function activeUserIds(env: Env, roomId: string): Promise<Set<string>> {
-  try {
-    return new Set(await chatRoom(env, roomId).activeUserIds());
-  } catch (error) {
-    console.error("Couldn't read room presence", error);
-    return new Set();
-  }
+/** Pushes per recipient per room per minute. */
+const PUSHES_PER_MINUTE = 6;
+
+async function underPushLimit(env: Env, userId: string, roomId: string) {
+  const row = await env.DB.prepare(
+    `insert into "rateLimit" ("key", "window", "count") values (?1, ?2, 1)
+     on conflict ("key", "window") do update set "count" = "rateLimit"."count" + 1
+     returning "count"`,
+  )
+    .bind(`${userId}:${roomId}:push`, new Date().toISOString().slice(0, 16))
+    .first<{ count: number }>();
+  return (row?.count ?? 0) <= PUSHES_PER_MINUTE;
 }
 
 /** A new message: every other member. */
@@ -276,15 +278,15 @@ interface JobContext {
 }
 
 /**
- * Re-checks a job against D1 right before sending: the recipient still wants it, is
+ * Re-checks a job against the database right before sending: the recipient still wants it, is
  * still a member (for messages), and the message or notification still stands.
  */
-function loadContext(db: D1Database, job: PushJob) {
+function loadContext(db: Database, job: PushJob) {
   const valid =
     job.kind === "message"
       ? `exists (select 1 from "roomMember" m where m."roomId" = ?3 and m."userId" = u."id")
          and exists (select 1 from "message" g where g."id" = ?4 and g."roomId" = ?3
-                       and g."deletedAt" is null and g."senderId" is not u."id")`
+                       and g."deletedAt" is null and g."senderId" is distinct from u."id")`
       : `exists (select 1 from "notification" n where n."id" = ?4 and n."userId" = u."id"
                    and n."readAt" is null)`;
   return db
@@ -421,44 +423,3 @@ async function deliver(
   return delays.length > 0 ? Math.max(...delays) : null;
 }
 
-/** Queue consumer for "baleh-push-notifications". */
-export async function deliverPushNotifications(batch: MessageBatch<unknown>, env: Env) {
-  const vapid = vapidKeys(env);
-  for (const message of batch.messages) {
-    const parsed = pushJobSchema.safeParse(message.body);
-    if (!parsed.success || !vapid) {
-      console.error("Dropping push job", message.id, vapid ? "invalid" : "VAPID keys not set");
-      message.ack();
-      continue;
-    }
-    try {
-      const delaySeconds = await deliver(env, vapid, parsed.data, message.attempts);
-      if (delaySeconds === null) message.ack();
-      else message.retry({ delaySeconds });
-    } catch (error) {
-      console.error("Push delivery failed, will retry", parsed.data.id, error);
-      message.retry({ delaySeconds: backoff(message.attempts) });
-    }
-  }
-
-  // Redeliveries come within hours; two days of history is plenty to dedupe against.
-  try {
-    await env.DB.prepare(`delete from "pushDelivery" where "sentAt" < ?`)
-      .bind(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString())
-      .run();
-  } catch (error) {
-    console.error("Couldn't prune push deliveries", error);
-  }
-}
-
-/**
- * Queue consumer for "baleh-push-notifications-dlq": jobs that ran out of retries.
- * A late notification is worse than none, so they're logged (ids only) and dropped.
- */
-export function drainPushDeadLetters(batch: MessageBatch<unknown>) {
-  for (const message of batch.messages) {
-    const parsed = pushJobSchema.safeParse(message.body);
-    console.error("Push job gave up", parsed.success ? parsed.data.id : message.id);
-    message.ack();
-  }
-}

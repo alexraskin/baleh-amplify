@@ -1,3 +1,5 @@
+import type { Env } from "../platform/env.ts";
+import type { Database } from "../platform/db.ts";
 import { defaultLanguage, isLanguageCode, languageCodes } from "../../shared/languages.ts";
 import {
   updateLanguageSchema,
@@ -5,14 +7,13 @@ import {
   type Profile,
   type UpdateProfileInput,
 } from "../../shared/profile.ts";
-import type { Auth } from "../auth.ts";
+import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import { notifyProfileChanged, notifyUsers } from "../rooms.ts";
 import {
   assertSameOrigin,
   assertWithinRateLimit,
   requireUser,
-  withFreshSession,
 } from "../session.ts";
 import { backfillTranslations } from "../translation.ts";
 
@@ -38,7 +39,7 @@ function toProfile(row: UserRow): Profile {
   };
 }
 
-async function loadProfile(db: D1Database, userId: string): Promise<Profile> {
+async function loadProfile(db: Database, userId: string): Promise<Profile> {
   const row = await db
     .prepare(
       `select "id", "email", "displayName", "preferredLanguage", "avatarUrl", "createdAt"
@@ -52,7 +53,7 @@ async function loadProfile(db: D1Database, userId: string): Promise<Profile> {
 
 const updatableColumns = ["displayName", "preferredLanguage"] as const;
 
-async function saveProfile(db: D1Database, userId: string, changes: UpdateProfileInput) {
+async function saveProfile(db: Database, userId: string, changes: UpdateProfileInput) {
   const columns = updatableColumns.filter((column) => changes[column] !== undefined);
   const assignments = columns.map((column) => `"${column}" = ?`);
   const values = columns.map((column) => changes[column] ?? null);
@@ -81,10 +82,10 @@ export async function patchMe(request: Request, env: Env, auth: Auth) {
   const changes = await parseJson(request, updateProfileSchema);
   await saveProfile(env.DB, user.id, changes);
   if (changes.preferredLanguage) {
-    backfillTranslations(env.DB, env.TRANSLATIONS, user.id);
+    backfillTranslations(env, user.id);
   }
   notifyProfileChanged(env, user.id);
-  return withFreshSession(auth, request, json(await loadProfile(env.DB, user.id)));
+  return json(await loadProfile(env.DB, user.id));
 }
 
 export async function putLanguage(request: Request, env: Env, auth: Auth) {
@@ -93,9 +94,9 @@ export async function putLanguage(request: Request, env: Env, auth: Auth) {
   await assertWithinRateLimit(env, user.id, "other");
   const { preferredLanguage } = await parseJson(request, updateLanguageSchema);
   await saveProfile(env.DB, user.id, { preferredLanguage });
-  backfillTranslations(env.DB, env.TRANSLATIONS, user.id);
+  backfillTranslations(env, user.id);
   notifyUsers(env, [user.id], { type: "profile-changed" });
-  return withFreshSession(auth, request, json({ preferredLanguage }));
+  return json({ preferredLanguage });
 }
 
 export function getLanguages() {
