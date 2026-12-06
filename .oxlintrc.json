@@ -55,7 +55,8 @@
       "rules": {
         "no-console": "off",
         "typescript/no-explicit-any": "off",
-        "import/no-default-export": "off"
+        "import/no-default-export": "off",
+        "react/only-export-components": "off"
       }
     }
   ],

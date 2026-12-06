@@ -95,16 +95,14 @@ const fontFaces = `
 const font = "Inter, Vazirmatn, sans-serif";
 
 export function Demo({ timeline, scenes }: DemoProps) {
-  let from = 0;
+  const frames = scenes.map((scene) => Math.ceil(scene.seconds * FPS));
+  const starts = frames.map((_, i) => frames.slice(0, i).reduce((sum, n) => sum + n, 0));
   return (
     <AbsoluteFill style={{ background: colors.bg, fontFamily: font, color: colors.text }}>
       <style>{fontFaces}</style>
-      {scenes.map((scene) => {
-        const start = from;
-        const frames = Math.ceil(scene.seconds * FPS);
-        from += frames;
+      {scenes.map((scene, i) => {
         return (
-          <Sequence key={scene.id} from={start} durationInFrames={frames} name={scene.id}>
+          <Sequence key={scene.id} from={starts[i]} durationInFrames={frames[i]} name={scene.id}>
             <SceneFrame>
               {scene.id === "phones" && <Phones timeline={timeline} />}
               {scene.id === "problem" && <Problem scene={scene} />}
