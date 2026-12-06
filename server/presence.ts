@@ -66,25 +66,31 @@ export async function reportPresence(
   }
 
   const visible = event.type === "visibility" ? (event.visible ? 1 : 0) : null;
-  const previous = await env.DB.prepare(
+  await env.DB.prepare(
     `insert into "roomPresence" ("roomId", "userId", "visible", "lastSeenAt")
      values (?1, ?2, coalesce(?3::int, 1), ?4)
      on conflict ("roomId", "userId") do update
-       set "visible" = coalesce(?3::int, "roomPresence"."visible"), "lastSeenAt" = ?4
-     returning (select "typingAt" from "roomPresence" where "roomId" = ?1 and "userId" = ?2) as "typingAt"`,
+       set "visible" = coalesce(?3::int, "roomPresence"."visible"), "lastSeenAt" = ?4`,
   )
     .bind(roomId, user.id, visible, now)
-    .first<{ typingAt: string | null }>();
+    .run();
 
   if (event.type === "typing") {
-    const last = previous?.typingAt ? Date.parse(previous.typingAt) : 0;
-    const relay = event.typing ? Date.now() - last >= TYPING_RELAY_INTERVAL_MS : last > 0;
-    if (relay) {
-      await env.DB.prepare(
-        `update "roomPresence" set "typingAt" = ? where "roomId" = ? and "userId" = ?`,
-      )
-        .bind(event.typing ? now : null, roomId, user.id)
-        .run();
+    // Claims the relay atomically: a start at most once per interval (typingAt is the last
+    // relayed start, kept through stops), and a stop only after a relayed start.
+    const claimed = await (
+      event.typing
+        ? env.DB.prepare(
+            `update "roomPresence" set "typingAt" = ?3, "typing" = 1
+             where "roomId" = ?1 and "userId" = ?2
+               and ("typingAt" is null or "typingAt" <= ?4)`,
+          ).bind(roomId, user.id, now, cutoff(TYPING_RELAY_INTERVAL_MS))
+        : env.DB.prepare(
+            `update "roomPresence" set "typing" = 0
+             where "roomId" = ?1 and "userId" = ?2 and "typing" = 1`,
+          ).bind(roomId, user.id)
+    ).run();
+    if (claimed.meta.changes > 0) {
       broadcastToRoom(env, roomId, {
         type: "typing",
         userId: user.id,

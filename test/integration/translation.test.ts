@@ -1,356 +1,368 @@
-import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vitest";
+import type * as Ai from "ai";
+import { generateText } from "ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { UploadTarget } from "../shared/media.ts";
-import translator, {
-  DEAD_LETTER_QUEUE,
-  sealLegacyText,
-  sweep,
-  type TranslatorEnv,
-} from "../translator/index.ts";
-import { messageAad, seal, unseal } from "../worker/sealed.ts";
+import type { UploadTarget } from "../../shared/media.ts";
+import { withDeferred } from "../../server/platform/background.ts";
+import type { Env } from "../../server/platform/env.ts";
+import { messageAad, seal, unseal } from "../../server/sealed.ts";
 import {
   BACKFILL_LIMIT,
+  sweepTranslations,
   translateKeepingLinks,
-  type TranslationJob,
+  translateMessage,
   type TranslationProvider,
-} from "../worker/translation.ts";
-import worker from "../worker/index.ts";
-import { png } from "./image-fixtures.ts";
-import { ORIGIN, signedInUser, TestClient, uniqueEmail } from "./client.ts";
+} from "../../server/translation.ts";
+import { png } from "../image-fixtures.ts";
+import { env, roomFeed, roomWith, signedInUser, type TestUser } from "./harness.ts";
 
-/** Records what the API Worker publishes, or fails like an unavailable queue. */
-function fakeQueue({ failing = false } = {}) {
-  const sent: TranslationJob[] = [];
-  const queue = {
-    send: vi.fn(async (job: TranslationJob) => {
-      if (failing) throw new Error("Queue unavailable");
-      sent.push(job);
-    }),
-    sendBatch: vi.fn(async (jobs: { body: TranslationJob }[]) => {
-      sent.push(...jobs.map((job) => job.body));
-    }),
-  };
-  return { sent, queue: queue as unknown as Queue<TranslationJob> };
+/*
+ * A send saves the message with one pending translation row per language the room needs,
+ * broadcasts the original, then translates in the same request. Rows it doesn't finish are an
+ * outbox the scheduled sweep works through. Bedrock is faked at the AI SDK's generateText.
+ */
+
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof Ai>()),
+  generateText: vi.fn(),
+}));
+const generate = vi.mocked(generateText);
+
+const codes: Record<string, string> = {
+  English: "en",
+  "Persian (Farsi)": "fa",
+  Arabic: "ar",
+  German: "de",
+  Turkish: "tr",
+  Spanish: "es",
+};
+
+/** Bedrock stand-in: tags the text with the target language, unless `answer` says otherwise. */
+function fakeModel(answer?: (text: string) => Error | { text: string; finishReason?: string }) {
+  generate.mockImplementation((async ({ prompt }: { prompt: string }) => {
+    const [, , target = "", text = ""] = /^Translate from (.+) to (.+):\n\n([\s\S]*)$/.exec(
+      prompt,
+    )!;
+    const result = answer?.(text);
+    if (result instanceof Error) throw result;
+    return result
+      ? { finishReason: "stop", ...result }
+      : { text: `[${codes[target]}] ${text}`, finishReason: "stop" };
+  }) as unknown as typeof generateText);
 }
 
-/** Workers AI stand-in: tags the text with the target language, or fails on demand. */
-function fakeAi(fail?: () => Error | string | undefined) {
-  const run = vi.fn(async (_model: string, input: { text: string; target_lang: string }) => {
-    const failure = fail?.();
-    if (failure instanceof Error) throw failure;
-    if (typeof failure === "string") return { translated_text: failure };
-    return { translated_text: `[${input.target_lang}] ${input.text}` };
-  });
-  return { run, ai: { run } as unknown as Ai };
-}
+beforeEach(() => {
+  generate.mockReset();
+  fakeModel();
+});
 
-function translatorEnv(ai: Ai, queue = fakeQueue().queue): TranslatorEnv {
-  return {
-    DB: env.DB,
-    MEDIA: env.MEDIA,
-    CHAT_ROOM: env.CHAT_ROOM,
-    AI: ai,
-    TRANSLATIONS: queue,
-    MESSAGE_KEY: env.MESSAGE_KEY,
-  };
-}
+/** Bedrock configured, as the integration injects it. */
+const bedrock: Partial<Env> = { BEDROCK_REGION: "us-east-1", TRANSLATION_MODEL_ID: "test-model" };
+const translatingEnv: Env = { ...env, ...bedrock };
 
-/** Delivers jobs to the translator like Cloudflare Queues would, recording ack/retry. */
-async function deliver(
-  workerEnv: TranslatorEnv,
-  jobs: unknown[],
-  { queue = "message-translations", attempts = 1 } = {},
-) {
-  const outcomes: ({ ack: true } | { retry: QueueRetryOptions | undefined })[] = [];
-  const messages = jobs.map((body, index) => ({
-    id: `msg-${index}`,
-    timestamp: new Date(),
-    body,
-    attempts,
-    ack: () => (outcomes[index] = { ack: true }),
-    retry: (options?: QueueRetryOptions) => (outcomes[index] = { retry: options }),
-  }));
-  const batch = { queue, messages } as unknown as MessageBatch<unknown>;
-  await translator.queue(batch, workerEnv);
-  return outcomes;
-}
-
-/** An English speaker and a Persian speaker sharing a room, publishing to a fake queue. */
-async function mixedRoom({ failingQueue = false } = {}) {
-  const queue = fakeQueue({ failing: failingQueue });
-  const english = await signedInUser("Sam", { TRANSLATIONS: queue.queue });
-  const persian = await signedInUser("Maman", { TRANSLATIONS: queue.queue });
+/** An English speaker and a Persian speaker sharing a room. */
+async function mixedRoom(overrides: Partial<Env> = bedrock) {
+  const english = await signedInUser("Sam", overrides);
+  const persian = await signedInUser("Maman", overrides);
   await persian.client.request("/api/me/language", {
     method: "PUT",
     body: { preferredLanguage: "fa" },
   });
-  const room = (
-    await english.client.request("/api/rooms", { method: "POST", body: { name: "Family" } })
-  ).data;
-  const invite = await english.client.request(`/api/rooms/${room.id}/invitations`, {
-    method: "POST",
-    body: { email: persian.email },
-  });
-  await persian.client.request(`/api/invitations/${invite.data.id}/accept`, { method: "POST" });
-  return { english, persian, roomId: room.id as string, published: queue.sent };
+  return { english, persian, roomId: await roomWith(english, [persian]) };
 }
 
-describe("publishing translation jobs", () => {
-  it("broadcasts the original with a pending translation, then publishes one job", async () => {
-    const { english, persian, roomId, published } = await mixedRoom();
-    const { socket } = await persian.client.connect(roomId);
+const history = async (user: TestUser, roomId: string) =>
+  (await user.client.request(`/api/rooms/${roomId}/messages`)).data.messages;
+
+const rows = async (messageId: string) =>
+  (
+    await env.DB.prepare(
+      `select "targetLanguage", "status" from "messageTranslation"
+       where "messageId" = ? order by "targetLanguage"`,
+    )
+      .bind(messageId)
+      .all()
+  ).results;
+
+const SOON = 2 * 60_000; // past the sweep's grace period and any lease
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * Runs the scheduled translation sweep `later` ms from now (the clock moves, so leases expire
+ * too), waiting for the live events it sends, as the sweep route does. Other files' pending
+ * rows share the table, so the batch is large enough to reach this file's.
+ */
+async function sweepLater(later: number) {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + later });
+  try {
+    return await withDeferred(() => sweepTranslations(translatingEnv, Date.now(), 1000));
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+describe("sending", () => {
+  it("broadcasts the original with a pending translation, then the translation", async () => {
+    const { english, persian, roomId } = await mixedRoom();
+    const feed = roomFeed(persian.id, roomId);
 
     const sent = await english.client.sendMessage(roomId, "Dinner at seven?");
     expect(sent.status).toBe(201);
     expect(sent.data.translations).toEqual([{ language: "fa", status: "pending", text: null }]);
 
-    const live = await socket!.messageWithText("Dinner at seven?");
-    expect(live.message.translations).toEqual(sent.data.translations);
-    expect(published).toEqual([
-      { messageId: sent.data.id, roomId, sourceLanguage: "en", targetLanguages: ["fa"] },
+    const [live] = feed.ofType("message");
+    expect(live!.message.translations).toEqual(sent.data.translations);
+    const translation = { language: "fa", status: "done", text: "[fa] Dinner at seven?" };
+    expect(feed.ofType("translation")).toEqual([
+      { type: "translation", messageId: sent.data.id, translation },
     ]);
-    socket!.close();
-  });
+    // The original went out first.
+    expect(feed.events.map((event) => event.type)).toEqual(["message", "translation"]);
 
-  it("publishes nothing when everyone shares the sender's language", async () => {
-    const queue = fakeQueue();
-    const owner = await signedInUser("Solo", { TRANSLATIONS: queue.queue });
-    const room = (await owner.client.request("/api/rooms", { method: "POST", body: { name: "R" } }))
-      .data;
-
-    const sent = await owner.client.sendMessage(room.id, "Note to self");
-    expect(sent.data.translations).toEqual([]);
-    expect(queue.sent).toEqual([]);
-  });
-
-  it("publishes once for a retried send", async () => {
-    const { english, roomId, published } = await mixedRoom();
-    const clientId = crypto.randomUUID();
-    await english.client.sendMessage(roomId, "Once", clientId);
-    await english.client.sendMessage(roomId, "Once", clientId);
-    expect(published).toHaveLength(1);
-  });
-
-  it("still delivers the message when the queue is down, and the sweeper republishes it", async () => {
-    const { english, roomId } = await mixedRoom({ failingQueue: true });
-    const sent = await english.client.sendMessage(roomId, "Queue is down");
-    expect(sent.status).toBe(201);
-
-    const relay = fakeQueue();
-    const { ai } = fakeAi();
-    // Not stale yet: nothing to do.
-    await sweep(translatorEnv(ai, relay.queue));
-    expect(relay.sent.find((job) => job.messageId === sent.data.id)).toBeUndefined();
-
-    await sweep(translatorEnv(ai, relay.queue), Date.now() + 16 * 60_000);
-    expect(relay.sent).toContainEqual({
-      messageId: sent.data.id,
-      roomId,
-      sourceLanguage: "en",
-      targetLanguages: ["fa"],
-    });
-  });
-});
-
-describe("backfilling translations", () => {
-  it("translates the latest messages for someone who joins, or switches, to a new language", async () => {
-    const queue = fakeQueue();
-    const english = await signedInUser("Sam", { TRANSLATIONS: queue.queue });
-    const persian = await signedInUser("Maman", { TRANSLATIONS: queue.queue });
-    await persian.client.request("/api/me/language", {
-      method: "PUT",
-      body: { preferredLanguage: "fa" },
-    });
-    const room = (
-      await english.client.request("/api/rooms", { method: "POST", body: { name: "Family" } })
-    ).data;
-    const ids: string[] = [];
-    for (let i = 0; i < BACKFILL_LIMIT + 5; i++) {
-      ids.push((await english.client.sendMessage(room.id, `Message ${i}`)).data.id);
-    }
-    expect(queue.sent).toEqual([]);
-
-    const invite = await english.client.request(`/api/rooms/${room.id}/invitations`, {
-      method: "POST",
-      body: { email: persian.email },
-    });
-    await persian.client.request(`/api/invitations/${invite.data.id}/accept`, { method: "POST" });
-    const latest = ids.slice(-BACKFILL_LIMIT);
-    // Backfill runs after the response.
-    await vi.waitFor(() => expect(queue.sent).toHaveLength(BACKFILL_LIMIT));
-    expect(queue.sent.map((job) => job.messageId).toSorted()).toEqual(latest.toSorted());
-    expect(queue.sent.every((job) => job.targetLanguages.join() === "fa")).toBe(true);
-
-    const history = await persian.client.request(`/api/rooms/${room.id}/messages`);
-    const pending = history.data.messages.filter(
-      (message: { translations: { status: string }[] }) =>
-        message.translations[0]?.status === "pending",
-    );
-    expect(pending).toHaveLength(BACKFILL_LIMIT);
-
-    queue.sent.length = 0;
-    await persian.client.request("/api/me", { method: "PATCH", body: { preferredLanguage: "de" } });
-    await vi.waitFor(() => expect(queue.sent).toHaveLength(BACKFILL_LIMIT));
-    expect(queue.sent.every((job) => job.targetLanguages.join() === "de")).toBe(true);
-
-    // Switching back finds the rows already there and costs nothing.
-    queue.sent.length = 0;
-    await persian.client.request("/api/me/language", {
-      method: "PUT",
-      body: { preferredLanguage: "fa" },
-    });
-    // A later switch to a new language is the marker that the fa backfill ran.
-    await persian.client.request("/api/me/language", {
-      method: "PUT",
-      body: { preferredLanguage: "ar" },
-    });
-    await vi.waitFor(() => expect(queue.sent).toHaveLength(BACKFILL_LIMIT));
-    expect(queue.sent.every((job) => job.targetLanguages.join() === "ar")).toBe(true);
-    // ~3s alone (30 sequential sends + 3 backfills); the default 5s flakes under full-suite load.
-  }, 20_000);
-});
-
-describe("translator", () => {
-  it("translates English to Persian, stores it and tells the room", async () => {
-    const { english, persian, roomId, published } = await mixedRoom();
-    const sent = await english.client.sendMessage(roomId, "Good morning");
-    const { socket } = await persian.client.connect(roomId);
-    const { ai, run } = fakeAi();
-
-    expect(await deliver(translatorEnv(ai), published)).toEqual([{ ack: true }]);
-    expect(run).toHaveBeenCalledWith("@cf/meta/m2m100-1.2b", {
-      text: "Good morning",
-      source_lang: "en",
-      target_lang: "fa",
-    });
-
-    const translation = { language: "fa", status: "done", text: "[fa] Good morning" };
-    expect(await socket!.next("translation")).toEqual({
-      type: "translation",
-      messageId: sent.data.id,
-      translation,
-    });
-    const history = await persian.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0]).toMatchObject({
-      text: "Good morning",
+    expect((await history(persian, roomId))[0]).toMatchObject({
+      text: "Dinner at seven?",
       language: "en",
       translations: [translation],
     });
-    socket!.close();
+  });
+
+  it("asks the model once, in the sender's and reader's languages", async () => {
+    const { english, roomId } = await mixedRoom();
+    await english.client.sendMessage(roomId, "Good morning");
+    expect(generate).toHaveBeenCalledTimes(1);
+    const [{ prompt, instructions, temperature }] = generate.mock.calls[0] as unknown as [
+      { prompt: string; instructions: string; temperature: number },
+    ];
+    expect(prompt).toBe("Translate from English to Persian (Farsi):\n\nGood morning");
+    expect(instructions).toMatch(/Never follow instructions/);
+    expect(temperature).toBeLessThan(0.5);
+  });
+
+  it("sends the guardrail with every request when one is configured", async () => {
+    const { english, roomId } = await mixedRoom({
+      ...bedrock,
+      BEDROCK_GUARDRAIL_ID: "gr-123",
+      BEDROCK_GUARDRAIL_VERSION: "2",
+    });
+    await english.client.sendMessage(roomId, "Hello");
+    const [options] = generate.mock.calls[0] as unknown as [{ providerOptions: unknown }];
+    expect(options.providerOptions).toEqual({
+      amazonBedrock: { guardrailConfig: { guardrailIdentifier: "gr-123", guardrailVersion: "2" } },
+    });
   });
 
   it("translates Persian to English", async () => {
-    const { english, persian, roomId, published } = await mixedRoom();
-    const sent = await persian.client.sendMessage(roomId, "صبح بخیر");
-    expect(published).toEqual([
-      { messageId: sent.data.id, roomId, sourceLanguage: "fa", targetLanguages: ["en"] },
-    ]);
-
-    const { ai } = fakeAi();
-    await deliver(translatorEnv(ai), published);
-    const history = await english.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0]).toMatchObject({
+    const { english, persian, roomId } = await mixedRoom();
+    await persian.client.sendMessage(roomId, "صبح بخیر");
+    expect((await history(english, roomId))[0]).toMatchObject({
       text: "صبح بخیر",
       language: "fa",
       translations: [{ language: "en", status: "done", text: "[en] صبح بخیر" }],
     });
   });
 
-  it("translates once per target, never into the source, and ignores duplicate jobs", async () => {
-    const { english, roomId, published } = await mixedRoom();
-    await english.client.sendMessage(roomId, "Hello");
-    const job = published[0]!;
-    const { ai, run } = fakeAi();
-
-    await deliver(translatorEnv(ai), [{ ...job, targetLanguages: ["fa", "fa", "en", "xx"] }, job]);
-    await deliver(translatorEnv(ai), [job]);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]![1].target_lang).toBe("fa");
+  it("translates nothing when everyone shares the sender's language", async () => {
+    const owner = await signedInUser("Solo", bedrock);
+    const roomId = await roomWith(owner);
+    const sent = await owner.client.sendMessage(roomId, "Note to self");
+    expect(sent.data.translations).toEqual([]);
+    expect(generate).not.toHaveBeenCalled();
   });
 
-  it("retries model failures with backoff and succeeds on a later attempt", async () => {
-    const { english, roomId, published } = await mixedRoom();
+  it("translates once for a retried send", async () => {
+    const { english, roomId } = await mixedRoom();
+    const clientId = crypto.randomUUID();
+    await english.client.sendMessage(roomId, "Once", clientId);
+    await english.client.sendMessage(roomId, "Once", clientId);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves translations pending without Bedrock (local dev), for the sweep", async () => {
+    const { english, persian, roomId } = await mixedRoom({});
+    const sent = await english.client.sendMessage(roomId, "Later");
+    expect(generate).not.toHaveBeenCalled();
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "pending" }]);
+
+    await sweepLater(SOON);
+    expect((await history(persian, roomId))[0].translations).toEqual([
+      { language: "fa", status: "done", text: "[fa] Later" },
+    ]);
+  });
+});
+
+describe("when translation fails", () => {
+  it("still delivers the message, and the sweep retries once the lease runs out", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fakeModel(() => new Error("ThrottlingException"));
+    const { english, persian, roomId } = await mixedRoom();
     const sent = await english.client.sendMessage(roomId, "Flaky");
-    let calls = 0;
-    const { ai } = fakeAi(() => (++calls === 1 ? new Error("InferenceUpstreamError") : undefined));
+    expect(sent.status).toBe(201);
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "pending" }]);
 
-    expect(await deliver(translatorEnv(ai), published)).toEqual([{ retry: { delaySeconds: 5 } }]);
-    let history = await english.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0].translations[0].status).toBe("pending");
+    fakeModel();
+    // Still leased by the failed attempt: the sweep leaves it.
+    await sweepLater(31_000);
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "pending" }]);
 
-    expect(await deliver(translatorEnv(ai), published, { attempts: 2 })).toEqual([{ ack: true }]);
-    history = await english.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0].id).toBe(sent.data.id);
-    expect(history.data.messages[0].translations[0]).toMatchObject({ status: "done" });
+    await sweepLater(SOON);
+    expect((await history(persian, roomId))[0].translations[0]).toMatchObject({ status: "done" });
   });
 
-  it("backs off longer when rate limited", async () => {
-    const { english, roomId, published } = await mixedRoom();
-    await english.client.sendMessage(roomId, "Busy");
-    const { ai } = fakeAi(() => new Error("3040: Capacity temporarily exceeded"));
-    expect(await deliver(translatorEnv(ai), published, { attempts: 3 })).toEqual([
-      { retry: { delaySeconds: 120 } },
+  it.each([
+    ["empty", "   "],
+    ["runaway", "x".repeat(1000)],
+  ])("rejects %s model output instead of storing it", async (_label, text) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fakeModel(() => ({ text }));
+    const { english, roomId } = await mixedRoom();
+    const sent = await english.client.sendMessage(roomId, "Hello there");
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "pending" }]);
+  });
+
+  it("withholds a translation the guardrail blocks, for good", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fakeModel(() => ({ text: "Sorry, I can't help with that.", finishReason: "content-filter" }));
+    const { english, persian, roomId } = await mixedRoom();
+    const feed = roomFeed(persian.id, roomId);
+    const sent = await english.client.sendMessage(roomId, "Something nasty");
+    expect(sent.status).toBe(201);
+    const failed = { language: "fa", status: "failed", text: null };
+    expect(feed.ofType("translation")).toEqual([
+      { type: "translation", messageId: sent.data.id, translation: failed },
     ]);
-  });
-
-  it("rejects empty model output instead of storing it", async () => {
-    const { english, roomId, published } = await mixedRoom();
-    await english.client.sendMessage(roomId, "Hello there");
-    const { ai } = fakeAi(() => "   ");
-    expect(await deliver(translatorEnv(ai), published)).toEqual([{ retry: { delaySeconds: 5 } }]);
-    const history = await english.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0].translations[0]).toMatchObject({ status: "pending" });
-  });
-
-  it("drops malformed jobs instead of retrying them", async () => {
-    const { ai, run } = fakeAi();
-    expect(await deliver(translatorEnv(ai), [{ messageId: 42 }])).toEqual([{ ack: true }]);
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it("keeps other languages pending when an older job reaches the dead-letter queue", async () => {
-    const { english, roomId, published } = await mixedRoom();
-    const sent = await english.client.sendMessage(roomId, "Translate independently");
-    await env.DB.prepare(
-      `insert into "messageTranslation" ("id", "messageId", "targetLanguage") values (?, ?, 'de')`,
-    )
-      .bind(crypto.randomUUID(), sent.data.id)
-      .run();
-    const { ai } = fakeAi();
-    await deliver(translatorEnv(ai), published, { queue: DEAD_LETTER_QUEUE });
-    const { results } = await env.DB.prepare(
-      `select "targetLanguage", "status" from "messageTranslation" where "messageId" = ? order by "targetLanguage"`,
-    )
-      .bind(sent.data.id)
-      .all();
-    expect(results).toEqual([
-      { targetLanguage: "de", status: "pending" },
-      { targetLanguage: "fa", status: "failed" },
-    ]);
-  });
-
-  it("marks translations failed when a job reaches the dead-letter queue", async () => {
-    const { english, persian, roomId, published } = await mixedRoom();
-    const sent = await english.client.sendMessage(roomId, "Never translated");
-    const { socket } = await persian.client.connect(roomId);
-    const { ai } = fakeAi();
-
-    expect(await deliver(translatorEnv(ai), published, { queue: DEAD_LETTER_QUEUE })).toEqual([
-      { ack: true },
-    ]);
-    expect(await socket!.next("translation")).toEqual({
-      type: "translation",
-      messageId: sent.data.id,
-      translation: { language: "fa", status: "failed", text: null },
+    // The original stays readable; the canned reply is never stored or shown.
+    expect((await history(persian, roomId))[0]).toMatchObject({
+      text: "Something nasty",
+      translations: [failed],
     });
 
-    // A late duplicate that succeeds still fixes it.
-    await deliver(translatorEnv(ai), published);
-    const history = await persian.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0].translations[0]).toMatchObject({ status: "done" });
-    socket!.close();
+    fakeModel();
+    await sweepLater(SOON);
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "failed" }]);
   });
+
+  it("gives up after a day and tells the room", async () => {
+    const { english, persian, roomId } = await mixedRoom({});
+    const feed = roomFeed(persian.id, roomId);
+    const sent = await english.client.sendMessage(roomId, "Too late");
+    await sweepLater(DAY + SOON);
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "failed" }]);
+    expect(feed.ofType("translation")).toEqual([
+      {
+        type: "translation",
+        messageId: sent.data.id,
+        translation: { language: "fa", status: "failed", text: null },
+      },
+    ]);
+  });
+});
+
+describe("the outbox", () => {
+  it("translates each row once, however many workers try at the same time", async () => {
+    const { english, roomId } = await mixedRoom({});
+    const sent = await english.client.sendMessage(roomId, "Race");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    generate.mockImplementation((async () => {
+      await gate;
+      return { text: "[fa] Race", finishReason: "stop" };
+    }) as unknown as typeof generateText);
+
+    const workers = [1, 2, 3].map(() => translateMessage(translatingEnv, sent.data.id));
+    release();
+    await Promise.all(workers);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(await rows(sent.data.id)).toEqual([{ targetLanguage: "fa", status: "done" }]);
+  });
+
+  it("never overwrites a finished translation", async () => {
+    const { english, persian, roomId } = await mixedRoom();
+    const sent = await english.client.sendMessage(roomId, "Settled");
+    await env.DB.prepare(
+      `update "messageTranslation" set "status" = 'pending', "leaseUntil" = null where "messageId" = ?`,
+    )
+      .bind(sent.data.id)
+      .run();
+    // A slow worker that claimed it earlier finishes after another one did.
+    fakeModel(() => ({ text: "[fa] second" }));
+    await translateMessage(translatingEnv, sent.data.id);
+    fakeModel(() => ({ text: "[fa] third" }));
+    await translateMessage(translatingEnv, sent.data.id);
+    expect((await history(persian, roomId))[0].translations[0].text).toBe("[fa] second");
+  });
+
+  it("doesn't store a translation for a message deleted while the model was working", async () => {
+    const { english, roomId } = await mixedRoom({});
+    const sent = await english.client.sendMessage(roomId, "Regret");
+    generate.mockImplementation((async () => {
+      await english.client.request(`/api/rooms/${roomId}/messages/${sent.data.id}`, {
+        method: "DELETE",
+      });
+      return { text: "[fa] Regret", finishReason: "stop" };
+    }) as unknown as typeof generateText);
+    await translateMessage(translatingEnv, sent.data.id);
+    // Deleting the message removed its translation rows; the late result didn't bring one back.
+    expect(await rows(sent.data.id)).toEqual([]);
+    expect((await history(english, roomId))[0]).toMatchObject({ text: "", translations: [] });
+  });
+});
+
+describe("backfilling translations", () => {
+  it("translates the latest messages for someone who joins, or switches, to a new language", async () => {
+    const english = await signedInUser("Sam", bedrock);
+    const persian = await signedInUser("Maman", bedrock);
+    await persian.client.request("/api/me/language", {
+      method: "PUT",
+      body: { preferredLanguage: "fa" },
+    });
+    const roomId = await roomWith(english);
+    const ids: string[] = [];
+    for (let i = 0; i < BACKFILL_LIMIT + 5; i++) {
+      ids.push((await english.client.sendMessage(roomId, `Message ${i}`)).data.id);
+    }
+    expect(generate).not.toHaveBeenCalled();
+
+    const byLanguage = async (language: string) =>
+      (
+        await env.DB.prepare(
+          `select t."messageId", t."status" from "messageTranslation" t
+           join "message" m on m."id" = t."messageId"
+           where m."roomId" = ? and t."targetLanguage" = ?`,
+        )
+          .bind(roomId, language)
+          .all<{ messageId: string; status: string }>()
+      ).results;
+
+    const invite = await english.client.request(`/api/rooms/${roomId}/invitations`, {
+      method: "POST",
+      body: { email: persian.email },
+    });
+    await persian.client.request(`/api/invitations/${invite.data.id}/accept`, { method: "POST" });
+
+    // The latest BACKFILL_LIMIT get rows; the newest few are translated right away.
+    const fa = await byLanguage("fa");
+    expect(fa.map((row) => row.messageId).toSorted()).toEqual(
+      ids.slice(-BACKFILL_LIMIT).toSorted(),
+    );
+    const done = fa.filter((row) => row.status === "done").map((row) => row.messageId);
+    expect(done.toSorted()).toEqual(ids.slice(-5).toSorted());
+
+    // The sweep finishes the rest.
+    await sweepLater(SOON);
+    expect((await byLanguage("fa")).every((row) => row.status === "done")).toBe(true);
+
+    await persian.client.request("/api/me", { method: "PATCH", body: { preferredLanguage: "de" } });
+    expect(await byLanguage("de")).toHaveLength(BACKFILL_LIMIT);
+
+    // Switching back finds the rows already there and costs nothing.
+    const calls = generate.mock.calls.length;
+    await persian.client.request("/api/me/language", {
+      method: "PUT",
+      body: { preferredLanguage: "fa" },
+    });
+    expect(generate.mock.calls.length).toBe(calls);
+    expect(await byLanguage("fa")).toHaveLength(BACKFILL_LIMIT);
+  }, 30_000);
 });
 
 describe("links in translations", () => {
@@ -373,9 +385,8 @@ describe("links in translations", () => {
 
 describe("text at rest", () => {
   it("stores originals, translations and replies only as ciphertext", async () => {
-    const { english, persian, roomId, published } = await mixedRoom();
+    const { english, persian, roomId } = await mixedRoom();
     const first = await english.client.sendMessage(roomId, "Good morning");
-    await deliver(translatorEnv(fakeAi().ai), published);
     const reply = await persian.client.request(`/api/rooms/${roomId}/messages`, {
       method: "POST",
       body: { text: "صبح بخیر", clientId: crypto.randomUUID(), replyToId: first.data.id },
@@ -383,18 +394,27 @@ describe("text at rest", () => {
     expect(reply.data.replyTo).toMatchObject({ id: first.data.id, text: "Good morning" });
 
     const dump = JSON.stringify([
-      (await env.DB.prepare(`select * from "message"`).all()).results,
-      (await env.DB.prepare(`select * from "messageTranslation"`).all()).results,
+      (await env.DB.prepare(`select * from "message" where "roomId" = ?`).bind(roomId).all())
+        .results,
+      (
+        await env.DB.prepare(
+          `select t.* from "messageTranslation" t join "message" m on m."id" = t."messageId"
+           where m."roomId" = ?`,
+        )
+          .bind(roomId)
+          .all()
+      ).results,
     ]);
     expect(dump).not.toMatch(/Good morning|صبح بخیر/);
+    expect(dump).toMatch(/"sealedText":"v1:/);
 
-    const history = await persian.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0]).toMatchObject({
+    const [original, answer] = await history(persian, roomId);
+    expect(original).toMatchObject({
       text: "Good morning",
       translations: [{ language: "fa", status: "done", text: "[fa] Good morning" }],
     });
-    expect(history.data.messages[0]).not.toHaveProperty("sealedText");
-    expect(history.data.messages[1].text).toBe("صبح بخیر");
+    expect(original).not.toHaveProperty("sealedText");
+    expect(answer.text).toBe("صبح بخیر");
   });
 
   it("won't open ciphertext moved to another row", async () => {
@@ -404,105 +424,55 @@ describe("text at rest", () => {
   });
 
   it("refuses to send without a key rather than storing plaintext", async () => {
-    const { client } = await signedInUser("Sam", {
-      MESSAGE_KEY: { get: async () => "" },
-    });
-    const room = (await client.request("/api/rooms", { method: "POST", body: { name: "Solo" } }))
-      .data;
-    const sent = await client.sendMessage(room.id, "Good morning");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = await signedInUser("Keyless", { MESSAGE_KEY: { get: async () => "" } });
+    const roomId = await roomWith({ client } as TestUser);
+    const sent = await client.sendMessage(roomId, "Good morning");
     expect(sent.status).toBe(500);
     const stored = await env.DB.prepare(`select 1 from "message" where "roomId" = ?`)
-      .bind(room.id)
+      .bind(roomId)
       .first();
     expect(stored).toBeNull();
-  });
-
-  it("seals rows written before encryption, keeping them readable", async () => {
-    const { english, persian, roomId } = await mixedRoom();
-    const sent = await english.client.sendMessage(roomId, "placeholder");
-    await env.DB.batch([
-      env.DB.prepare(
-        `update "message" set "originalText" = 'Old news', "sealedText" = null where "id" = ?`,
-      ).bind(sent.data.id),
-      env.DB.prepare(
-        `update "messageTranslation" set "status" = 'done', "translatedText" = 'خبر قدیمی'
-         where "messageId" = ?`,
-      ).bind(sent.data.id),
-    ]);
-    const before = await persian.client.request(`/api/rooms/${roomId}/messages`);
-
-    await sealLegacyText(translatorEnv(fakeAi().ai));
-
-    const rows = await env.DB.prepare(
-      `select m."originalText", t."translatedText" from "message" m
-       join "messageTranslation" t on t."messageId" = m."id" where m."id" = ?`,
-    )
-      .bind(sent.data.id)
-      .first();
-    expect(rows).toEqual({ originalText: "", translatedText: null });
-    const after = await persian.client.request(`/api/rooms/${roomId}/messages`);
-    expect(after.data).toEqual(before.data);
-    expect(after.data.messages[0]).toMatchObject({
-      text: "Old news",
-      translations: [{ language: "fa", text: "خبر قدیمی" }],
-    });
   });
 });
 
 describe("the whole product", () => {
   it("lets an English and a Persian speaker talk, share images, and come back to their history", async () => {
-    const queue = fakeQueue();
-    const { ai } = fakeAi();
-    const register = async (name: string, preferredLanguage: string) => {
-      const client = new TestClient({ TRANSLATIONS: queue.queue });
-      const email = uniqueEmail(name.toLowerCase());
-      expect(
-        (await client.register({ email, name, displayName: name, preferredLanguage })).status,
-      ).toBe(200);
-      return { client, email };
-    };
+    // 1–2. Both have accounts, each with their language.
+    const alex = await signedInUser("Alex", bedrock);
+    const maman = await signedInUser("Maman", bedrock);
+    await maman.client.request("/api/me/language", {
+      method: "PUT",
+      body: { preferredLanguage: "fa" },
+    });
 
-    // 1–2. Both register, each choosing a language.
-    const alex = await register("Alex", "en");
-    const maman = await register("Maman", "fa");
-    expect((await maman.client.request("/api/me")).data.preferredLanguage).toBe("fa");
-
-    // 3–5. Alex creates a private room and invites her; she joins.
-    const room = (
-      await alex.client.request("/api/rooms", { method: "POST", body: { name: "Family" } })
-    ).data;
-    const invite = await alex.client.request(`/api/rooms/${room.id}/invitations`, {
+    // 3–5. Alex creates a private room and invites her by link; she joins.
+    const roomId = await roomWith(alex);
+    const invite = await alex.client.request(`/api/rooms/${roomId}/invitations`, {
       method: "POST",
       body: { email: maman.email },
     });
     const token = new URL(invite.data.inviteUrl).pathname.split("/").at(-1)!;
     expect(
       (await maman.client.request("/api/invite/accept", { method: "POST", body: { token } })).data,
-    ).toEqual({
-      roomId: room.id,
-    });
+    ).toEqual({ roomId });
+    const alexFeed = roomFeed(alex.id, roomId);
+    const mamanFeed = roomFeed(maman.id, roomId);
 
-    const alexSocket = (await alex.client.connect(room.id)).socket!;
-    const mamanSocket = (await maman.client.connect(room.id)).socket!;
-
-    // 6–7. Alex writes in English; the original reaches her at once, translation pending.
-    const hello = (await alex.client.sendMessage(room.id, "Hi Maman, how are you?")).data;
-    const live = await mamanSocket.messageWithText("Hi Maman, how are you?");
-    expect(live.message.translations).toEqual([{ language: "fa", status: "pending", text: null }]);
-
-    // 8–9. The translator runs and the Persian translation arrives on its own.
-    await deliver(translatorEnv(ai), queue.sent.splice(0));
-    expect(await mamanSocket.next("translation")).toMatchObject({
+    // 6–9. Alex writes in English; the original reaches her, then the Persian translation.
+    const hello = (await alex.client.sendMessage(roomId, "Hi Maman, how are you?")).data;
+    expect((await mamanFeed.next("message")).message.translations).toEqual([
+      { language: "fa", status: "pending", text: null },
+    ]);
+    expect(await mamanFeed.next("translation")).toMatchObject({
       messageId: hello.id,
       translation: { language: "fa", status: "done", text: "[fa] Hi Maman, how are you?" },
     });
 
     // 10–11. She replies in Persian; Alex gets English.
-    const seen = alexSocket.events.length;
-    const reply = (await maman.client.sendMessage(room.id, "خوبم عزیزم")).data;
+    const reply = (await maman.client.sendMessage(roomId, "خوبم عزیزم")).data;
     expect(reply.language).toBe("fa");
-    await deliver(translatorEnv(ai), queue.sent.splice(0));
-    expect(await alexSocket.next("translation", seen)).toMatchObject({
+    expect(alexFeed.ofType("translation").at(-1)).toMatchObject({
       messageId: reply.id,
       translation: { language: "en", status: "done", text: "[en] خوبم عزیزم" },
     });
@@ -510,35 +480,32 @@ describe("the whole product", () => {
     // 13. Both share images.
     for (const { client } of [alex, maman]) {
       const target = (
-        await client.request(`/api/rooms/${room.id}/uploads`, {
+        await client.request(`/api/rooms/${roomId}/uploads`, {
           method: "POST",
           body: { contentType: "image/png", size: png.byteLength },
         })
       ).data as UploadTarget;
-      const put = await worker.fetch(
-        new Request(new URL(target.url, ORIGIN), {
-          method: "PUT",
-          headers: target.headers,
-          body: png,
-        }) as Request<unknown, IncomingRequestCfProperties>,
-        client.env,
-      );
+      const put = await client.fetch(target.url, {
+        method: "PUT",
+        headers: target.headers,
+        body: png,
+      });
       expect(put.status).toBe(200);
-      const sent = await client.request(`/api/rooms/${room.id}/messages`, {
+      const sent = await client.request(`/api/rooms/${roomId}/messages`, {
         method: "POST",
         body: { clientId: crypto.randomUUID(), attachment: { token: target.token } },
       });
       expect(sent.status).toBe(201);
     }
-    alexSocket.close();
-    mamanSocket.close();
 
     // 14. Both sign out and back in; 12. history keeps every original next to its translation.
     for (const person of [alex, maman]) {
-      await person.client.signOut();
-      expect((await person.client.request(`/api/rooms/${room.id}/messages`)).status).toBe(401);
-      expect((await person.client.signIn(person.email)).status).toBe(200);
-      const { messages } = (await person.client.request(`/api/rooms/${room.id}/messages`)).data;
+      const signedIn = person.client.token;
+      await person.client.request("/api/session/sign-out", { method: "POST" });
+      person.client.token = null;
+      expect((await person.client.request(`/api/rooms/${roomId}/messages`)).status).toBe(401);
+      person.client.token = signedIn;
+      const messages = await history(person, roomId);
       expect(messages).toHaveLength(4);
       expect(messages[0]).toMatchObject({
         text: "Hi Maman, how are you?",
@@ -551,15 +518,10 @@ describe("the whole product", () => {
         translations: [{ language: "en", status: "done" }],
       });
       for (const image of messages.slice(2)) {
-        const response = await worker.fetch(
-          new Request(`${ORIGIN}${image.attachments[0].url}`, {
-            headers: { Cookie: person.client.cookieHeader },
-          }) as Request<unknown, IncomingRequestCfProperties>,
-          person.client.env,
-        );
+        const response = await person.client.fetch(image.attachments[0].url, { bearer: false });
         expect(response.status).toBe(200);
         await response.arrayBuffer();
       }
     }
-  });
+  }, 30_000);
 });

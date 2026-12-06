@@ -2,9 +2,14 @@
   "extends": "../tsconfig.server.json",
   "compilerOptions": {
     "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.test.tsbuildinfo",
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    // The realtime test imports the AppSync authorizer, which is plain JavaScript.
+    "allowJs": true
   },
-  "include": ["./**/*.ts", "../server", "../shared"],
-  // Still written against the Workers runtime; ported next.
-  "exclude": ["./integration"]
+  "include": [
+    "./**/*.ts",
+    "../server",
+    "../shared",
+    "../infrastructure/terraform/modules/realtime/authorizer"
+  ]
 }

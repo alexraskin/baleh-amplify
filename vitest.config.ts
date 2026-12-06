@@ -11,9 +11,35 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["test/**/*.test.ts"],
-    // Integration tests against the local Amplify stack are being ported from the Workers
-    // runtime; until then only the pure unit tests run.
-    exclude: ["test/integration/**"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["test/**/*.test.ts"],
+          exclude: ["test/integration/**"],
+        },
+      },
+      {
+        // The API in-process against the local Amplify stack's Postgres (`mise run dev`).
+        extends: true,
+        test: {
+          name: "integration",
+          include: ["test/integration/**/*.test.ts"],
+          // One database, and sweeps that work on every row in it: one file at a time.
+          fileParallelism: false,
+          globalSetup: ["test/integration/global-setup.ts"],
+          setupFiles: ["test/integration/setup.ts"],
+          testTimeout: 15_000,
+          env: {
+            AMPLIFY_BACKEND_URL: "http://localhost:3001",
+            // Realtime publishes are signed, then land on the harness's fake AppSync.
+            AWS_ACCESS_KEY_ID: "test",
+            AWS_SECRET_ACCESS_KEY: "test",
+            AWS_REGION: "us-east-1",
+          },
+        },
+      },
+    ],
   },
 });

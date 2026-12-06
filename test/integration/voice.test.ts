@@ -1,39 +1,136 @@
-import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vitest";
+import {
+  BadRequestException,
+  ConflictException,
+  GetTranscriptionJobCommand,
+  StartTranscriptionJobCommand,
+  TranscribeClient,
+  type TranscriptionJob,
+} from "@aws-sdk/client-transcribe";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeVoice, voiceDuration, VOICE_SAMPLE_RATE } from "../shared/voice.ts";
-import type { UploadTarget } from "../shared/media.ts";
-import translator, { DEAD_LETTER_QUEUE, sweep, type TranslatorEnv } from "../translator/index.ts";
-import { transcribe, WHISPER } from "../translator/transcription.ts";
-import worker from "../worker/index.ts";
-import { readClaim, sweepOrphanedUploads } from "../worker/media.ts";
-import { messageAad, unseal } from "../worker/sealed.ts";
-import { signedInUser, ORIGIN, type TestClient } from "./client.ts";
+import { MESSAGE_MAX_LENGTH } from "../../shared/messages.ts";
+import type { UploadTarget } from "../../shared/media.ts";
+import { encodeVoice, voiceDuration, VOICE_SAMPLE_RATE } from "../../shared/voice.ts";
+import { readClaim, sweepOrphanedUploads } from "../../server/media.ts";
+import { withDeferred } from "../../server/platform/background.ts";
+import type { Env } from "../../server/platform/env.ts";
+import { messageAad, unseal } from "../../server/sealed.ts";
+import { sweepTranscriptions } from "../../server/transcription.ts";
+import {
+  env,
+  roomFeed,
+  roomWith,
+  signedInUser,
+  type TestClient,
+  type TestUser,
+} from "./harness.ts";
+
+/*
+ * Sending a voice message starts an Amazon Transcribe job on the published recording; the
+ * scheduled sweep collects finished jobs, seals the text and queues translations. Transcribe
+ * is faked at the SDK client, and its transcript files at fetch.
+ */
+
+const transcribing: Partial<Env> = {
+  MEDIA_BUCKET: "baleh-media-test",
+  TRANSCRIBE_REGION: "us-east-1",
+  TRANSCRIBE_PREFIX: "baleh-test",
+};
+const transcribeEnv: Env = { ...env, ...transcribing };
+
+/** Transcribe's jobs, by name, and how a test wants each one to end. */
+const jobs = new Map<string, TranscriptionJob>();
+const transcripts = new Map<string, string>();
+const TRANSCRIPTS = "https://transcripts.test";
+let started: StartTranscriptionJobCommand["input"][] = [];
+let failStart: Error | null = null;
+let transcriptFetches = 0;
+let onTranscriptFetch: (() => Promise<void>) | null = null;
+
+beforeEach(() => {
+  jobs.clear();
+  transcripts.clear();
+  started = [];
+  failStart = null;
+  transcriptFetches = 0;
+  onTranscriptFetch = null;
+  vi.spyOn(TranscribeClient.prototype, "send").mockImplementation((async (command: unknown) => {
+    if (command instanceof StartTranscriptionJobCommand) {
+      if (failStart) throw failStart;
+      const name = command.input.TranscriptionJobName!;
+      if (jobs.has(name)) {
+        throw new ConflictException({
+          message: "The requested job name already exists.",
+          $metadata: {},
+        });
+      }
+      started.push(command.input);
+      jobs.set(name, { TranscriptionJobName: name, TranscriptionJobStatus: "IN_PROGRESS" });
+      return { TranscriptionJob: jobs.get(name) };
+    }
+    if (command instanceof GetTranscriptionJobCommand) {
+      const job = jobs.get(command.input.TranscriptionJobName!);
+      if (!job) {
+        throw new BadRequestException({
+          message: "The requested job couldn't be found.",
+          $metadata: {},
+        });
+      }
+      return { TranscriptionJob: job };
+    }
+    throw new Error(`Unexpected Transcribe command ${String(command)}`);
+  }) as never);
+
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith(TRANSCRIPTS)) return realFetch(input, init);
+    transcriptFetches += 1;
+    await onTranscriptFetch?.();
+    const transcript = transcripts.get(url) ?? "";
+    return Response.json({ results: { transcripts: [{ transcript }] } });
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Transcribe finishes a message's job: with a transcript, or by failing. */
+function finishJob(messageId: string, result: { text: string; language: string } | "FAILED") {
+  const name = `${transcribing.TRANSCRIBE_PREFIX}-${messageId}`;
+  if (result === "FAILED") {
+    jobs.set(name, { TranscriptionJobName: name, TranscriptionJobStatus: "FAILED" });
+    return;
+  }
+  const uri = `${TRANSCRIPTS}/${name}.json`;
+  transcripts.set(uri, result.text);
+  jobs.set(name, {
+    TranscriptionJobName: name,
+    TranscriptionJobStatus: "COMPLETED",
+    LanguageCode: result.language as TranscriptionJob["LanguageCode"],
+    Transcript: { TranscriptFileUri: uri },
+  });
+}
+
+/** Runs the transcription sweep `later` ms from now, waiting for the events it sends. */
+async function sweepLater(later = 0) {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + later });
+  try {
+    await withDeferred(() => sweepTranscriptions(transcribeEnv, Date.now()));
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 function wav(seconds = 1) {
   return encodeVoice(new Float32Array(VOICE_SAMPLE_RATE * seconds).fill(0.1));
 }
 
-async function setup() {
-  const send = vi.fn(async (_job: unknown) => {});
-  const queue = { send, sendBatch: vi.fn(async (_jobs: unknown[]) => {}) } as unknown as Queue;
-  const owner = await signedInUser("Voice", { TRANSLATIONS: queue });
-  const room = (
-    await owner.client.request("/api/rooms", { method: "POST", body: { name: "Voice" } })
-  ).data;
-  const run = vi.fn(async (_model: string, _input: unknown) => ({
-    text: "سلام",
-    transcription_info: { language: "fa" },
-  }));
-  const workerEnv: TranslatorEnv = {
-    DB: env.DB,
-    MEDIA: env.MEDIA,
-    MESSAGE_KEY: env.MESSAGE_KEY,
-    CHAT_ROOM: env.CHAT_ROOM,
-    TRANSLATIONS: queue,
-    AI: { run } as unknown as Ai,
-  };
-  return { owner, roomId: room.id as string, workerEnv, run, send };
+async function setup(): Promise<{ owner: TestUser; roomId: string }> {
+  const owner = await signedInUser("Voice", transcribing);
+  return { owner, roomId: await roomWith(owner, [], "Voice") };
 }
 
 async function upload(client: TestClient, roomId: string, bytes = wav()) {
@@ -43,14 +140,11 @@ async function upload(client: TestClient, roomId: string, bytes = wav()) {
   });
   expect(response.status).toBe(200);
   const target = response.data as UploadTarget;
-  const put = await worker.fetch(
-    new Request(new URL(target.url, ORIGIN), {
-      method: "PUT",
-      headers: target.headers,
-      body: bytes,
-    }) as Request<unknown, IncomingRequestCfProperties>,
-    client.env,
-  );
+  const put = await client.fetch(target.url, {
+    method: "PUT",
+    headers: target.headers,
+    body: bytes,
+  });
   expect(put.status).toBe(200);
   return { target, claim: await readClaim(client.env, target.token, "voice") };
 }
@@ -62,18 +156,8 @@ async function sendVoice(client: TestClient, roomId: string, bytes = wav()) {
   return { ...response, body, claim };
 }
 
-async function deliver(workerEnv: TranslatorEnv, body: unknown, queue = "message-translations") {
-  const ack = vi.fn();
-  const retry = vi.fn();
-  await translator.queue(
-    { queue, messages: [{ id: "job", body, attempts: 1, ack, retry }] } as unknown as MessageBatch,
-    workerEnv,
-  );
-  return { ack, retry };
-}
-
-async function history(client: TestClient, roomId: string) {
-  return (await client.request(`/api/rooms/${roomId}/messages`)).data.messages[0];
+async function latest(client: TestClient, roomId: string) {
+  return (await client.request(`/api/rooms/${roomId}/messages`)).data.messages.at(-1);
 }
 
 describe("voice validation", () => {
@@ -94,12 +178,12 @@ describe("voice validation", () => {
     expect(() => voiceDuration(new Uint8Array(44))).toThrow();
   });
 
-  it("rejects invalid audio before enqueueing and never accepts an excessive upload size", async () => {
-    const { owner, roomId, send } = await setup();
+  it("rejects invalid audio before starting a job, and never accepts an excessive upload size", async () => {
+    const { owner, roomId } = await setup();
     const bytes = wav();
     bytes[0] = 0;
     expect((await sendVoice(owner.client, roomId, bytes)).status).toBe(400);
-    expect(send).not.toHaveBeenCalled();
+    expect(started).toEqual([]);
     expect(
       (
         await owner.client.request(`/api/rooms/${roomId}/voice/uploads`, {
@@ -112,7 +196,7 @@ describe("voice validation", () => {
 
   it("checks membership, upload ownership, origin and strict bodies", async () => {
     const { owner, roomId } = await setup();
-    const stranger = await signedInUser("Other");
+    const stranger = await signedInUser("Other", transcribing);
     expect(
       (
         await stranger.client.request(`/api/rooms/${roomId}/voice/uploads`, {
@@ -130,104 +214,94 @@ describe("voice validation", () => {
         })
       ).status,
     ).toBe(403);
-    const otherRoom = (
-      await stranger.client.request("/api/rooms", { method: "POST", body: { name: "Other" } })
-    ).data;
-    const { target } = await upload(stranger.client, otherRoom.id);
-    expect(
-      (
-        await owner.client.request(`/api/rooms/${roomId}/messages`, {
-          method: "POST",
-          body: { clientId: crypto.randomUUID(), voice: { token: target.token } },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await owner.client.request(`/api/rooms/${roomId}/messages`, {
-          method: "POST",
-          body: { clientId: crypto.randomUUID(), text: "extra", voice: { token: target.token } },
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await owner.client.request(`/api/rooms/${roomId}/messages`, {
-          method: "POST",
-          body: { clientId: crypto.randomUUID(), voice: { token: target.token, duration: 1 } },
-        })
-      ).status,
-    ).toBe(400);
+    const otherRoom = await roomWith(stranger, [], "Other");
+    const { target } = await upload(stranger.client, otherRoom);
+    const send = (body: Record<string, unknown>) =>
+      owner.client.request(`/api/rooms/${roomId}/messages`, {
+        method: "POST",
+        body: { clientId: crypto.randomUUID(), ...body },
+      });
+    expect((await send({ voice: { token: target.token } })).status).toBe(403);
+    expect((await send({ text: "extra", voice: { token: target.token } })).status).toBe(400);
+    expect((await send({ voice: { token: target.token, duration: 1 } })).status).toBe(400);
+    expect(started).toEqual([]);
   });
 });
 
-describe("queued transcription", () => {
-  it("saves a placeholder, transcribes once, encrypts text, queues the detected language's translation and keeps audio for playback", async () => {
-    const { owner, roomId, workerEnv, run, send } = await setup();
+describe("transcription", () => {
+  it("starts one job, collects it, seals the text, queues translations and keeps the audio", async () => {
+    const { owner, roomId } = await setup();
+    const feed = roomFeed(owner.id, roomId);
     const sent = await sendVoice(owner.client, roomId);
     expect(sent.status).toBe(201);
     expect(sent.data).toMatchObject({ text: "", transcription: "pending", translations: [] });
-    expect(send).toHaveBeenCalledExactlyOnceWith({ type: "transcribe", messageId: sent.data.id });
-    const job = { type: "transcribe" as const, messageId: sent.data.id };
-    expect((await deliver(workerEnv, job)).ack).toHaveBeenCalled();
-    expect(run).toHaveBeenCalledWith(
-      WHISPER,
-      expect.objectContaining({ task: "transcribe", vad_filter: true }),
+    expect(started).toEqual([
+      expect.objectContaining({
+        TranscriptionJobName: `baleh-test-${sent.data.id}`,
+        Media: { MediaFileUri: `s3://baleh-media-test/${sent.claim.key}` },
+        MediaFormat: "wav",
+        IdentifyLanguage: true,
+      }),
+    ]);
+    expect(started[0]!.LanguageOptions).toEqual(
+      expect.arrayContaining(["en-US", "fa-IR", "ar-SA", "de-DE", "tr-TR", "es-ES"]),
     );
-    expect(await history(owner.client, roomId)).toMatchObject({
+
+    // Not done yet: the sweep leaves it.
+    await sweepLater();
+    expect((await latest(owner.client, roomId)).transcription).toBe("pending");
+
+    finishJob(sent.data.id, { text: " سلام ", language: "fa-IR" });
+    await sweepLater();
+    expect(await latest(owner.client, roomId)).toMatchObject({
       text: "سلام",
       language: "fa",
       transcription: "done",
+      // The owner reads English; translation is pending (no Bedrock here).
       translations: [{ language: "en", status: "pending" }],
     });
-    expect(send).toHaveBeenLastCalledWith({
-      messageId: sent.data.id,
-      roomId,
-      sourceLanguage: "fa",
-      targetLanguages: ["en"],
-    });
+    expect(feed.ofType("message-updated")).toEqual([
+      { type: "message-updated", messageId: sent.data.id },
+    ]);
+
     const row = await env.DB.prepare(
-      'select "originalText", "sealedText" from "message" where "id" = ?',
+      `select "originalText", "sealedText" from "message" where "id" = ?`,
     )
       .bind(sent.data.id)
       .first<{ originalText: string; sealedText: string }>();
     expect(row!.originalText).toBe("");
     expect(await unseal(env.MESSAGE_KEY, row!.sealedText, messageAad(sent.data.id))).toBe("سلام");
     expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
-    await transcribe(job, workerEnv);
-    expect(run).toHaveBeenCalledTimes(1);
-    workerEnv.AI = { run: vi.fn(async () => ({ translated_text: "Hello" })) } as unknown as Ai;
-    await deliver(workerEnv, send.mock.calls.at(-1)![0]);
-    expect(await history(owner.client, roomId)).toMatchObject({
-      translations: [{ language: "en", status: "done", text: "Hello" }],
-    });
+
+    // Collected once: a later sweep doesn't fetch the transcript again.
+    await sweepLater();
+    expect(transcriptFetches).toBe(1);
+
+    // A retried send is the same message, charged once, with no second job.
     const retried = await owner.client.request(`/api/rooms/${roomId}/messages`, {
       method: "POST",
       body: sent.body,
     });
     expect(retried.status).toBe(200);
     expect(retried.data.id).toBe(sent.data.id);
+    expect(started).toHaveLength(1);
     expect(
-      await env.DB.prepare('select "characters", "messages" from "dailyUsage" where "userId" = ?')
-        .bind(sent.data.senderId)
+      await env.DB.prepare(`select "characters", "messages" from "dailyUsage" where "userId" = ?`)
+        .bind(owner.id)
         .first(),
-    ).toMatchObject({ characters: 4000, messages: 1 });
+    ).toMatchObject({ characters: MESSAGE_MAX_LENGTH, messages: 1 });
   });
 
   it("serves the original recording to members only, until the message is deleted", async () => {
-    const { owner, roomId, workerEnv } = await setup();
+    const { owner, roomId } = await setup();
     const bytes = wav();
     const sent = await sendVoice(owner.client, roomId, bytes);
-    await transcribe({ type: "transcribe", messageId: sent.data.id }, workerEnv);
-    await sweepOrphanedUploads(owner.client.env, Date.now() + 2 * 60 * 60_000);
+    await sweepOrphanedUploads(env, Date.now() + 2 * 60 * 60_000);
     const path = `/api/rooms/${roomId}/messages/${sent.data.id}/voice`;
-    const played = await worker.fetch(
-      new Request(new URL(path, ORIGIN), {
-        headers: { Cookie: owner.client.cookieHeader },
-      }) as Request<unknown, IncomingRequestCfProperties>,
-      owner.client.env,
-    );
+    // As <audio> loads it: the media cookie only.
+    const played = await owner.client.fetch(path, { bearer: false });
     expect(played.status).toBe(200);
+    expect(played.headers.get("Content-Type")).toBe("audio/wav");
     expect(new Uint8Array(await played.arrayBuffer())).toEqual(bytes);
     const stranger = await signedInUser("Stranger");
     expect((await stranger.client.request(path)).status).toBe(404);
@@ -238,87 +312,87 @@ describe("queued transcription", () => {
     expect(await env.MEDIA.head(sent.claim.key)).toBeNull();
   });
 
-  it("requeues a lost submission and preserves pending audio during orphan cleanup", async () => {
-    const { owner, roomId, workerEnv, send } = await setup();
-    send.mockRejectedValueOnce(new Error("Unavailable"));
+  it("restarts a job that never started, and keeps pending audio through orphan cleanup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { owner, roomId } = await setup();
+    failStart = new Error("ServiceUnavailableException");
     const sent = await sendVoice(owner.client, roomId);
     expect(sent.status).toBe(201);
-    await sweepOrphanedUploads(owner.client.env, Date.now() + 2 * 60 * 60_000);
+    expect(started).toEqual([]);
+
+    await sweepOrphanedUploads(env, Date.now() + 2 * 60 * 60_000);
     expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
-    send.mockClear();
-    await sweep(workerEnv, Date.now() + 16 * 60_000);
-    expect(send).toHaveBeenCalledWith({ type: "transcribe", messageId: sent.data.id });
+
+    failStart = null;
+    await sweepLater();
+    expect(started.map((input) => input.TranscriptionJobName)).toEqual([
+      `baleh-test-${sent.data.id}`,
+    ]);
   });
 
-  it("retries transient failures with backoff and releases its lease", async () => {
-    const { owner, roomId, workerEnv, run } = await setup();
+  it("treats a job that already exists as started", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { owner, roomId } = await setup();
+    failStart = new ConflictException({ message: "exists", $metadata: {} });
+    expect((await sendVoice(owner.client, roomId)).status).toBe(201);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("marks a failed job failed, keeps the audio and tells the room", async () => {
+    const { owner, roomId } = await setup();
+    const feed = roomFeed(owner.id, roomId);
     const sent = await sendVoice(owner.client, roomId);
-    const job = { type: "transcribe", messageId: sent.data.id };
-    run.mockRejectedValueOnce(new Error("429 capacity"));
-    expect((await deliver(workerEnv, job)).retry).toHaveBeenCalledWith({ delaySeconds: 30 });
-    expect((await deliver(workerEnv, job)).ack).toHaveBeenCalled();
-    expect((await history(owner.client, roomId)).transcription).toBe("done");
+    finishJob(sent.data.id, "FAILED");
+    await sweepLater();
+    expect(await latest(owner.client, roomId)).toMatchObject({ text: "", transcription: "failed" });
+    expect(feed.ofType("message-updated")).toHaveLength(1);
+    expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
   });
 
-  it.each(["", "a".repeat(4001)])(
-    "fails invalid transcripts without storing them",
-    async (text) => {
-      const { owner, roomId, workerEnv, run } = await setup();
-      run.mockResolvedValue({ text, transcription_info: { language: "en" } });
-      const sent = await sendVoice(owner.client, roomId);
-      await transcribe({ type: "transcribe", messageId: sent.data.id }, workerEnv);
-      expect(await history(owner.client, roomId)).toMatchObject({
-        text: "",
-        transcription: "failed",
+  it.each([
+    ["an empty transcript", { text: "   ", language: "en-US" }],
+    ["an overlong transcript", { text: "a".repeat(4001), language: "en-US" }],
+    ["a language we don't support", { text: "Bonjour", language: "fr-FR" }],
+  ])("fails %s without storing it", async (_label, result) => {
+    const { owner, roomId } = await setup();
+    const sent = await sendVoice(owner.client, roomId);
+    finishJob(sent.data.id, result);
+    await sweepLater();
+    expect(await latest(owner.client, roomId)).toMatchObject({ text: "", transcription: "failed" });
+    const row = await env.DB.prepare(`select "sealedText" from "message" where "id" = ?`)
+      .bind(sent.data.id)
+      .first();
+    expect(row).toEqual({ sealedText: null });
+  });
+
+  it("gives up on recordings after 24 hours, keeping them playable", async () => {
+    const { owner, roomId } = await setup();
+    const sent = await sendVoice(owner.client, roomId);
+    await sweepLater(25 * 60 * 60_000);
+    expect((await latest(owner.client, roomId)).transcription).toBe("failed");
+    expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
+  });
+
+  it("doesn't revive a message deleted while its transcript was being collected", async () => {
+    const { owner, roomId } = await setup();
+    const sent = await sendVoice(owner.client, roomId);
+    finishJob(sent.data.id, { text: "secret", language: "fa-IR" });
+    onTranscriptFetch = async () => {
+      const deleted = await owner.client.request(`/api/rooms/${roomId}/messages/${sent.data.id}`, {
+        method: "DELETE",
       });
-      expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
-    },
-  );
-
-  it("expires recordings after 24 hours and handles dead letters", async () => {
-    const { owner, roomId, workerEnv, run } = await setup();
-    const sent = await sendVoice(owner.client, roomId);
-    await sweep(workerEnv, Date.now() + 25 * 60 * 60_000);
-    expect((await history(owner.client, roomId)).transcription).toBe("failed");
-    expect(await env.MEDIA.head(sent.claim.key)).not.toBeNull();
-    const next = await sendVoice(owner.client, roomId);
-    await deliver(workerEnv, { type: "transcribe", messageId: next.data.id }, DEAD_LETTER_QUEUE);
-    expect((await history(owner.client, roomId)).transcription).toBe("failed");
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it("doesn't revive a message deleted during inference", async () => {
-    const { owner, roomId, workerEnv, run } = await setup();
-    const sent = await sendVoice(owner.client, roomId);
-    run.mockImplementationOnce(async () => {
-      expect(
-        (
-          await owner.client.request(`/api/rooms/${roomId}/messages/${sent.data.id}`, {
-            method: "DELETE",
-          })
-        ).status,
-      ).toBe(204);
-      return { text: "secret", transcription_info: { language: "fa" } };
-    });
-    await transcribe({ type: "transcribe", messageId: sent.data.id }, workerEnv);
-    expect(await history(owner.client, roomId)).toMatchObject({
+      expect(deleted.status).toBe(204);
+    };
+    await sweepLater();
+    expect(await latest(owner.client, roomId)).toMatchObject({
       text: "",
       transcription: null,
       translations: [],
     });
+    const row = await env.DB.prepare(`select "sealedText" from "message" where "id" = ?`)
+      .bind(sent.data.id)
+      .first();
+    expect(row).toEqual({ sealedText: null });
     expect(await env.MEDIA.head(sent.claim.key)).toBeNull();
-  });
-
-  it("leases overlapping deliveries so only one calls Whisper", async () => {
-    const { owner, roomId, workerEnv, run } = await setup();
-    const sent = await sendVoice(owner.client, roomId);
-    const job = { type: "transcribe" as const, messageId: sent.data.id };
-    run.mockImplementationOnce(async () => {
-      await expect(transcribe(job, workerEnv)).rejects.toThrow("already processing");
-      return { text: "Hello", transcription_info: { language: "en" } };
-    });
-    await transcribe(job, workerEnv);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect((await history(owner.client, roomId)).transcription).toBe("done");
   });
 });

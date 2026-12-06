@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { signedInUser } from "./client.ts";
+import { signedInUser } from "./harness.ts";
 
 /** An owner and two members sharing a room. */
 async function room() {

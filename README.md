@@ -236,6 +236,56 @@ Postgres backends and sign-in. Everything else is pay-per-use, and idle costs ne
 | AWS Lambda         | One short authorizer call per socket connect and subscribe.                                              |
 | Amazon EventBridge | One scheduled call every five minutes.                                                                   |
 
+## Gaps and what changes at scale
+
+Baleh is built for small groups on the cheapest setup that works. Here is what it leaves out,
+and what a larger deployment would do differently.
+
+**Compute**
+
+- **The API runs on Lambda.** That keeps idle cost at zero, but every request pays for a cold
+  start, a 60-second limit, and a process that freezes after it responds (hence `defer()` and the
+  sweep). At scale the API would run as long-lived containers on Amazon ECS (Fargate) or EKS
+  behind an Application Load Balancer, with background work moved to a queue and workers.
+- **Background work is an outbox polled every five minutes.** Translations that miss the request
+  and every voice transcription wait for the next EventBridge sweep. A larger deployment would
+  put jobs on Amazon SQS with dedicated workers, and react to Transcribe completion through
+  EventBridge instead of polling.
+
+**Data**
+
+- **Postgres does everything.** Rate limits, presence heartbeats and typing indicators are rows
+  in the same database as messages. At scale those belong in a cache (ElastiCache / Valkey), and
+  the database would sit behind RDS Proxy, since each Lambda instance opens its own small pool.
+- **Search scans and decrypts.** Message text is encrypted, so search decrypts a bounded number
+  of recent rows in code. It can't search a room's full history. A real search index would need
+  its own encryption and access design.
+- **One key, no rotation.** All message text is sealed with a single `MESSAGE_KEY` per
+  environment, held in environment variables. A larger deployment would use AWS KMS (envelope
+  encryption, per-room or per-tenant data keys) with key versioning and rotation.
+- **Not end-to-end encrypted.** The server decrypts text to translate it, so the operator can
+  read conversations. That's inherent to server-side translation.
+
+**Operations**
+
+- **Little observability.** Logs go to CloudWatch, but there are no dashboards, alarms, traces
+  or error tracking. Production would add metrics and alarms on errors, latency, translation
+  backlog and Bedrock throttling, plus tracing (X-Ray / OpenTelemetry).
+- **One Region.** Everything runs in a single AWS Region, with no cross-Region failover or
+  tested restore of the database and media bucket.
+- **No CI.** Checks and tests run locally with mise; nothing gates a deploy, and the
+  integration tests need the local Docker stack.
+
+**Product**
+
+- **No self-service accounts.** Sign-up is off and there is no app email yet: accounts are
+  created by hand and invitations aren't sent by email.
+- **Six languages**, fixed in code. Bedrock quotas and the per-user daily budget cap how much a
+  busy room can translate.
+- **Moderation is basic.** A Bedrock guardrail filters what gets translated, owners can remove
+  members, and admins see usage and an audit log, but members can't report messages or people.
+- **Web only.** It installs as a PWA with web push; there are no native apps.
+
 ## Built with
 
 - **AWS Amplify Gen 3**: the `aws amplifygen3` CLI, its local stack, the Node.js adapter, the

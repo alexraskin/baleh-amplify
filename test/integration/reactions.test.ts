@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { signedInUser } from "./client.ts";
+import { signedInUser, roomFeed } from "./harness.ts";
 
 async function room() {
   const owner = await signedInUser("Owner");
@@ -25,8 +25,7 @@ describe("reactions", () => {
   it("sets, changes and clears one reaction per person, live", async () => {
     const { owner, alice, roomId } = await room();
     const message = (await owner.client.sendMessage(roomId, "dinner at 8?")).data;
-    const socket = (await owner.client.connect(roomId)).socket!;
-    await socket.next("ready");
+    const socket = roomFeed(owner.id, roomId);
     const history = async () =>
       (await owner.client.request(`/api/rooms/${roomId}/messages`)).data.messages[0].reactions;
 

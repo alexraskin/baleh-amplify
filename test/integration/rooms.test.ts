@@ -1,24 +1,15 @@
-import { env } from "cloudflare:workers";
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { signedInUser, TestClient } from "./client.ts";
-import workerSource from "../worker/index.ts?raw";
+import { roomWith, signedInUser, TestClient } from "./harness.ts";
+
+const routerSource = readFileSync(new URL("../../server/index.ts", import.meta.url), "utf8");
 
 async function roomWithMember() {
   const owner = await signedInUser("Owner");
   const member = await signedInUser("Member");
-  const room = (
-    await owner.client.request("/api/rooms", { method: "POST", body: { name: "Family" } })
-  ).data;
-  const invite = await owner.client.request(`/api/rooms/${room.id}/invitations`, {
-    method: "POST",
-    body: { email: member.email },
-  });
-  const accepted = await member.client.request(`/api/invitations/${invite.data.id}/accept`, {
-    method: "POST",
-  });
-  expect(accepted.status).toBe(200);
-  return { owner, member, roomId: room.id as string };
+  return { owner, member, roomId: await roomWith(owner, [member]) };
 }
 
 describe("creating and listing rooms", () => {
@@ -76,7 +67,7 @@ describe("room access", () => {
   it("gives outsiders the same answer as a missing room on every room route", async () => {
     // Read from the router, so a new room route is covered without editing this test.
     const roomRoutes = [
-      ...workerSource.matchAll(/"(GET|POST|PUT|PATCH|DELETE) (\/api\/rooms\/:roomId[^"]*)"/g),
+      ...routerSource.matchAll(/"(GET|POST|PUT|PATCH|DELETE) (\/api\/rooms\/:roomId[^"]*)"/g),
     ];
     expect(roomRoutes.length).toBeGreaterThan(15);
 
@@ -84,7 +75,7 @@ describe("room access", () => {
     const sent = await owner.client.sendMessage(roomId, "secret");
     const invited = await owner.client.request(`/api/rooms/${roomId}/invitations`, {
       method: "POST",
-      body: { email: "someone@example.com" },
+      body: { email: "someone@baleh-test.invalid" },
     });
     const outsider = await signedInUser("Outsider");
     const ids: Record<string, string> = {
@@ -103,10 +94,9 @@ describe("room access", () => {
             ? undefined
             : template!.endsWith("/receipts")
               ? { read: ids.messageId }
-              : {},
-        headers: template!.endsWith("/ws")
-          ? { Upgrade: "websocket" }
-          : ({} as Record<string, string>),
+              : template!.endsWith("/events")
+                ? { type: "heartbeat" }
+                : {},
       };
       const real = await outsider.client.request(fill(roomId), options);
       const missing = await outsider.client.request(fill(crypto.randomUUID()), options);
@@ -174,7 +164,7 @@ describe("owner-only operations", () => {
       ["DELETE", `/api/rooms/${roomId}`],
       ["DELETE", `/api/rooms/${roomId}/members/${owner.id}`],
       ["GET", `/api/rooms/${roomId}/invitations`],
-      ["POST", `/api/rooms/${roomId}/invitations`, { email: "someone@example.com" }],
+      ["POST", `/api/rooms/${roomId}/invitations`, { email: "someone@baleh-test.invalid" }],
     ];
     for (const [method, path, body] of requests) {
       const response = await member.client.request(path, { method, body });
@@ -260,31 +250,5 @@ describe("leaving", () => {
       .bind(room.id)
       .first();
     expect(remaining).toBeNull();
-  });
-});
-
-describe("D1 read replication", () => {
-  it("starts every request on the primary, whatever bookmark the client sends", async () => {
-    const sessions: string[] = [];
-    const db = new Proxy(env.DB, {
-      get(target, property) {
-        if (property === "withSession") {
-          return (constraint: string) => {
-            sessions.push(constraint);
-            return target.withSession(constraint);
-          };
-        }
-        const value = Reflect.get(target, property, target) as unknown;
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    const alice = await signedInUser("Alice", { DB: db });
-    sessions.length = 0;
-    const listed = await alice.client.request("/api/rooms", {
-      headers: { "x-d1-bookmark": "00000001-00000000-00000000-0000000000000000" },
-    });
-    expect(listed.status).toBe(200);
-    expect(listed.headers.get("x-d1-bookmark")).toBeNull();
-    expect(sessions).toEqual(["first-primary"]);
   });
 });

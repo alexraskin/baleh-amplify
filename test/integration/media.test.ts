@@ -1,11 +1,11 @@
-import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { UploadTarget } from "../shared/media.ts";
-import { cleanPublishedMedia, sweepOrphanedUploads } from "../worker/media.ts";
-import worker from "../worker/index.ts";
-import { ORIGIN, signedInUser, TestClient } from "./client.ts";
-import { gif, jpeg, png, webp } from "./image-fixtures.ts";
+import type { UploadTarget } from "../../shared/media.ts";
+import { handleRequest } from "../../server/index.ts";
+import { sweepOrphanedUploads } from "../../server/media.ts";
+import { s3Store } from "../../server/platform/storage.ts";
+import { env, ORIGIN, roomWith, signedInUser, TestClient } from "./harness.ts";
+import { gif, jpeg, png, webp } from "../image-fixtures.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -21,24 +21,13 @@ function hasMetadata(bytes: Uint8Array) {
 async function sharedRoom() {
   const owner = await signedInUser("Owner");
   const member = await signedInUser("Member");
-  const room = (
-    await owner.client.request("/api/rooms", { method: "POST", body: { name: "Family" } })
-  ).data;
-  const invite = await owner.client.request(`/api/rooms/${room.id}/invitations`, {
-    method: "POST",
-    body: { email: member.email },
-  });
-  await member.client.request(`/api/invitations/${invite.data.id}/accept`, { method: "POST" });
-  return { owner, member, roomId: room.id as string };
+  return { owner, member, roomId: await roomWith(owner, [member]) };
 }
 
 /** PUTs bytes to an upload URL the way the browser would. */
 async function put(target: UploadTarget, bytes: Uint8Array<ArrayBuffer>, headers = target.headers) {
-  const response = await worker.fetch(
-    new Request(new URL(target.url, ORIGIN), { method: "PUT", headers, body: bytes }) as Request<
-      unknown,
-      IncomingRequestCfProperties
-    >,
+  const response = await handleRequest(
+    new Request(new URL(target.url, ORIGIN), { method: "PUT", headers, body: bytes }),
     env,
   );
   return response.status;
@@ -77,13 +66,9 @@ async function sendImage(
   });
 }
 
+/** Loads media the way <img> and <audio> do: the media cookie, no Bearer header. */
 async function fetchBytes(client: TestClient, path: string) {
-  const response = await worker.fetch(
-    new Request(`${ORIGIN}${path}`, {
-      headers: client.cookieHeader ? { Cookie: client.cookieHeader } : {},
-    }) as Request<unknown, IncomingRequestCfProperties>,
-    client.env,
-  );
+  const response = await client.fetch(path, { bearer: false });
   return { status: response.status, headers: response.headers, body: await response.bytes() };
 }
 
@@ -196,11 +181,9 @@ describe("chat image attachments", () => {
       body: { clientId: crypto.randomUUID(), attachment: { token: target.token } },
     });
     expect(sent.status).toBe(400);
-    const listed = await env.MEDIA.list({ prefix: `attachments/${roomId}/` });
+    const listed = await env.MEDIA.list(`attachments/${roomId}/`);
     expect(listed.objects).toEqual([]);
-    expect((await env.MEDIA.list({ prefix: `uploads/attachments/${roomId}/` })).objects).toEqual(
-      [],
-    );
+    expect((await env.MEDIA.list(`uploads/attachments/${roomId}/`)).objects).toEqual([]);
   });
 
   it("keeps a sent image as verified, whatever is uploaded after", async () => {
@@ -240,9 +223,7 @@ describe("chat image attachments", () => {
     // What a client could leave behind with a presigned URL from before staging keys.
     const [payload] = target.token.split(".");
     const claim = JSON.parse(atob(payload!.replaceAll("-", "+").replaceAll("_", "/")));
-    await env.MEDIA.put(claim.key, new Uint8Array(png.byteLength), {
-      httpMetadata: { contentType: "image/png" },
-    });
+    await env.MEDIA.put(claim.key, new Uint8Array(png.byteLength), { contentType: "image/png" });
     const sent = await owner.client.request(`/api/rooms/${roomId}/messages`, {
       method: "POST",
       body: { clientId: crypto.randomUUID(), attachment: { token: target.token } },
@@ -323,47 +304,35 @@ describe("chat image attachments", () => {
     expect(attachment).toMatchObject({ contentType: publishedType, size: seen.body.byteLength });
   });
 
-  // Local Images can't encode GIF and accepts `anim` for any format, unlike production
-  // (which flattens animations without it and rejects it for PNG), so this checks what's asked.
-  it.each([
-    [gif, "image/gif", { format: "image/gif", anim: true }],
-    [webp, "image/webp", { format: "image/webp", anim: true }],
-    [jpeg, "image/jpeg", { format: "image/webp", anim: true }],
-    [png, "image/png", { format: "image/png" }],
-  ])("asks Images to keep animations only where it can (%#)", async (bytes, type, options) => {
-    const output = vi.fn(async () => ({
-      image: () => new Blob([png]).stream(),
-      contentType: () => options.format,
-      response: () => new Response(png),
-    }));
-    vi.spyOn(env.IMAGES, "input").mockReturnValue({ output } as unknown as ImageTransformer);
-    const { owner, roomId } = await sharedRoom();
-    const sent = await sendImage(owner.client, roomId, undefined, bytes, type);
+  it("keeps GIFs as GIFs", async () => {
+    const { owner, member, roomId } = await sharedRoom();
+    const sent = await sendImage(owner.client, roomId, undefined, gif, "image/gif");
     expect(sent.status).toBe(201);
-    expect(output).toHaveBeenCalledWith(options);
-    expect(sent.data.attachments[0]).toMatchObject({
-      contentType: options.format,
-      size: png.byteLength,
-    });
+    const seen = await fetchBytes(member.client, sent.data.attachments[0].url);
+    expect(seen.headers.get("Content-Type")).toBe("image/gif");
+    expect(new TextDecoder().decode(seen.body.subarray(0, 3))).toBe("GIF");
   });
 
-  it("keeps the upload when Images fails, so a retry can still send it", async () => {
+  it("keeps the upload when it can't be decoded, so a fixed retry can still send it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const { owner, roomId } = await sharedRoom();
     const target = (await requestUpload(owner.client, `/api/rooms/${roomId}/uploads`))
       .data as UploadTarget;
-    await put(target, png);
+    // Passes the magic-byte check, then fails to decode.
+    const broken = new Uint8Array(png.byteLength);
+    broken.set(png.subarray(0, 8));
+    expect(await put(target, broken)).toBe(200);
     const body = { clientId: crypto.randomUUID(), attachment: { token: target.token } };
-    const input = vi.spyOn(env.IMAGES, "input").mockImplementation(() => {
-      throw new Error("Images is down");
-    });
     const failed = await owner.client.request(`/api/rooms/${roomId}/messages`, {
       method: "POST",
       body,
     });
     expect(failed.status).toBe(400);
-    expect((await env.MEDIA.list({ prefix: `attachments/${roomId}/` })).objects).toEqual([]);
+    expect((await env.MEDIA.list(`attachments/${roomId}/`)).objects).toEqual([]);
+    expect((await env.MEDIA.list(`uploads/attachments/${roomId}/`)).objects).toHaveLength(1);
 
-    input.mockRestore();
+    // The upload URL is still good: the browser uploads again, and the same send goes through.
+    expect(await put(target, png)).toBe(200);
     const retry = await owner.client.request(`/api/rooms/${roomId}/messages`, {
       method: "POST",
       body,
@@ -371,11 +340,11 @@ describe("chat image attachments", () => {
     expect(retry.status).toBe(201);
   });
 
-  it("removes a deleted room's files from R2", async () => {
+  it("removes a deleted room's files from storage", async () => {
     const { owner, roomId } = await sharedRoom();
     await sendImage(owner.client, roomId);
     await owner.client.request(`/api/rooms/${roomId}`, { method: "DELETE" });
-    expect((await env.MEDIA.list({ prefix: `attachments/${roomId}/` })).objects).toEqual([]);
+    expect((await env.MEDIA.list(`attachments/${roomId}/`)).objects).toEqual([]);
   });
 });
 
@@ -404,11 +373,11 @@ describe("profile pictures", () => {
     const { client, id } = await signedInUser("Changer");
     await setAvatar(client);
     await setAvatar(client);
-    expect((await env.MEDIA.list({ prefix: `avatars/${id}/` })).objects).toHaveLength(1);
+    expect((await env.MEDIA.list(`avatars/${id}/`)).objects).toHaveLength(1);
 
     expect((await client.request("/api/me/avatar", { method: "DELETE" })).status).toBe(204);
     expect((await client.request("/api/me")).data.avatarUrl).toBeNull();
-    expect((await env.MEDIA.list({ prefix: `avatars/${id}/` })).objects).toEqual([]);
+    expect((await env.MEDIA.list(`avatars/${id}/`)).objects).toEqual([]);
   });
 
   it("won't use an attachment upload as a profile picture", async () => {
@@ -457,7 +426,7 @@ describe("room pictures", () => {
       (await owner.client.request(`/api/rooms/${roomId}/avatar`, { method: "DELETE" })).status,
     ).toBe(204);
     expect((await member.client.request(`/api/rooms/${roomId}`)).data.avatarUrl).toBeNull();
-    expect((await env.MEDIA.list({ prefix: `rooms/${roomId}/` })).objects).toEqual([]);
+    expect((await env.MEDIA.list(`rooms/${roomId}/`)).objects).toEqual([]);
   });
 
   it("never lets an unverified upload replace the current picture", async () => {
@@ -486,15 +455,13 @@ describe("room pictures", () => {
 
     // The skipped upload is swept; the current picture stays.
     await sweepOrphanedUploads(env, Date.now() + 2 * 60 * 60 * 1000);
-    const keys = (await env.MEDIA.list({ prefix: `rooms/${roomId}/` })).objects.map((o) => o.key);
+    const keys = (await env.MEDIA.list(`rooms/${roomId}/`)).objects.map((o) => o.key);
     expect(keys).toEqual([`rooms/${roomId}/avatar/${avatarUrl.split("=").pop()}`]);
   });
 
   it("still serves a picture stored before keys were versioned", async () => {
     const { owner, member, roomId } = await sharedRoom();
-    await env.MEDIA.put(`rooms/${roomId}/avatar`, png, {
-      httpMetadata: { contentType: "image/png" },
-    });
+    await env.MEDIA.put(`rooms/${roomId}/avatar`, png, { contentType: "image/png" });
     await env.DB.prepare(`update "room" set "avatarVersion" = 'legacy' where "id" = ?`)
       .bind(roomId)
       .run();
@@ -511,24 +478,30 @@ describe("room pictures", () => {
 });
 
 describe("upload signing", () => {
-  it("presigns a direct R2 upload when S3 credentials are set", async () => {
+  it("presigns a direct S3 upload to the staging key when there's a bucket", async () => {
     const { client, id } = await signedInUser("Signer", {
-      R2_ACCOUNT_ID: "abc123",
-      R2_ACCESS_KEY_ID: "key",
-      R2_SECRET_ACCESS_KEY: "secret",
-    } as unknown as Partial<Env>);
+      MEDIA: s3Store("baleh-media-test", "us-east-1"),
+    });
     const target = (await requestUpload(client, "/api/me/avatar/uploads")).data as UploadTarget;
     const url = new URL(target.url);
-    expect(url.origin).toBe("https://abc123.r2.cloudflarestorage.com");
-    expect(url.pathname).toMatch(new RegExp(`^/baleh-media/uploads/avatars/${id}/[0-9a-f-]{36}$`));
+    expect(url.host).toMatch(/^baleh-media-test\.s3\.(us-east-1\.)?amazonaws\.com$/);
+    expect(url.pathname).toMatch(new RegExp(`^/uploads/avatars/${id}/[0-9a-f-]{36}$`));
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toContain("content-type");
     expect(url.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
+    expect(target.headers).toEqual({ "Content-Type": "image/png" });
+
+    // With a bucket, the local upload route is closed.
+    const local = await client.request(`/api/uploads/${encodeURIComponent(target.token)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "image/png" },
+    });
+    expect(local.status).toBe(404);
   });
 
   it("never falls back to proxying uploads in production", async () => {
     const { client } = await signedInUser("Prod");
-    client.env.ENVIRONMENT = "production" as Env["ENVIRONMENT"];
+    client.env.ENVIRONMENT = "production";
     expect((await requestUpload(client, "/api/me/avatar/uploads")).status).toBe(503);
   });
 });
@@ -550,7 +523,7 @@ describe("orphaned upload sweep", () => {
     expect(await put(unsetAvatar, png)).toBe(200);
 
     const keys = async (prefix: string) =>
-      (await env.MEDIA.list({ prefix })).objects.map((object) => object.key);
+      (await env.MEDIA.list(prefix)).objects.map((object) => object.key);
     const ownerId = (await owner.client.request("/api/me")).data.id as string;
 
     // Fresh uploads might still be claimed.
@@ -569,41 +542,5 @@ describe("orphaned upload sweep", () => {
     expect(profile.data.avatarUrl).toBe(`/api/users/${ownerId}/avatar/${kept!.split("/").pop()}`);
     expect(await keys(`avatars/${ownerId}/`)).toHaveLength(1);
     expect(await keys("uploads/")).toEqual([]);
-  });
-});
-
-describe("cleaning images published before re-encoding", () => {
-  it("re-encodes them once, records the new type and size, and leaves what it can't decode", async () => {
-    const { owner, member, roomId } = await sharedRoom();
-    const sent = await sendImage(owner.client, roomId, undefined, jpeg, "image/jpeg");
-    const [attachment] = sent.data.attachments;
-    const key = `attachments/${roomId}/${sent.data.id}/${attachment.id}`;
-    // As published before: the uploaded bytes as they were, or marked "1" (JPEG kept EXIF).
-    await env.MEDIA.put(key, jpeg, {
-      httpMetadata: { contentType: "image/jpeg" },
-      customMetadata: { verified: "1", clean: "1" },
-    });
-    // Unverified, and not an image: neither may come out looking verified or changed.
-    const junk = new Uint8Array([0xff, 0xd8, 0xff, ...Array(29).fill(0)]);
-    await env.MEDIA.put(`avatars/${owner.id}/legacy`, junk, {
-      httpMetadata: { contentType: "image/jpeg" },
-    });
-
-    await cleanPublishedMedia(env, 1000);
-    const seen = await fetchBytes(member.client, attachment.url);
-    expect(hasMetadata(seen.body)).toBe(false);
-    expect(seen.headers.get("Content-Type")).toBe("image/webp");
-    expect((await env.MEDIA.head(key))?.customMetadata).toEqual({ verified: "1", clean: "2" });
-    const history = await member.client.request(`/api/rooms/${roomId}/messages`);
-    expect(history.data.messages[0].attachments[0]).toMatchObject({
-      contentType: "image/webp",
-      size: seen.body.byteLength,
-    });
-
-    const left = await env.MEDIA.get(`avatars/${owner.id}/legacy`);
-    expect(left?.customMetadata).toEqual({ clean: "failed" });
-    expect(new Uint8Array(await left!.arrayBuffer())).toEqual(junk);
-
-    expect(await cleanPublishedMedia(env, 1000)).toBe(0);
   });
 });

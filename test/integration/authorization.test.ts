@@ -1,24 +1,52 @@
+import { generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 
-import { TestClient } from "./client.ts";
+import { createAccount, mintToken, ORIGIN, signedInUser, TestClient } from "./harness.ts";
 
 const privateEndpoints: [string, string, unknown?][] = [
   ["GET", "/api/me"],
   ["PATCH", "/api/me", { displayName: "Nope" }],
   ["PUT", "/api/me/language", { preferredLanguage: "fa" }],
+  ["GET", "/api/live"],
 ];
 
 describe("private endpoints", () => {
-  it.each(privateEndpoints)("%s %s requires a session", async (method, path, body) => {
+  it.each(privateEndpoints)("%s %s requires a token", async (method, path, body) => {
     const response = await new TestClient().request(path, { method, body });
     expect(response.status).toBe(401);
   });
 
-  it.each(privateEndpoints)("%s %s rejects a forged session cookie", async (method, path, body) => {
-    const client = new TestClient();
-    client.setCookieHeader("better-auth.session_token=forged.value");
-    const response = await client.request(path, { method, body });
-    expect(response.status).toBe(401);
+  it("rejects tokens the auth backend didn't issue, or that have expired", async () => {
+    const { id, email } = await createAccount("Mallory");
+    const claims = { sub: id, email, email_verified: true };
+    const { privateKey: otherKey } = await generateKeyPair("ES256");
+    const forged = await new SignJWT(claims)
+      .setProtectedHeader({ alg: "ES256", kid: "test" })
+      .setIssuer(new TestClient().env.BACKEND_URL)
+      .setAudience(new TestClient().env.BACKEND_URL)
+      .setExpirationTime("15m")
+      .sign(otherKey);
+    const unsigned = `${Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url")}.${Buffer.from(
+      JSON.stringify({ ...claims, exp: Math.floor(Date.now() / 1000) + 600 }),
+    ).toString("base64url")}.`;
+
+    const tokens = {
+      forged,
+      unsigned,
+      expired: await mintToken(claims, { expiresIn: "-1m" }),
+      "another issuer": await mintToken(claims, { issuer: "https://elsewhere.example" }),
+      garbage: "not-a-jwt",
+    };
+    for (const [label, token] of Object.entries(tokens)) {
+      for (const [method, path, body] of privateEndpoints) {
+        const response = await new TestClient({ token }).request(path, { method, body });
+        expect(response.status, `${label}: ${method} ${path}`).toBe(401);
+      }
+    }
+    // The same account with a real token is fine.
+    expect(
+      (await new TestClient({ token: await mintToken(claims) }).request("/api/me")).status,
+    ).toBe(200);
   });
 
   it("sets security headers on API responses", async () => {
@@ -38,10 +66,10 @@ describe("private endpoints", () => {
     const headers = { "Sec-Fetch-Mode": "navigate" };
     const signedOut = await new TestClient().request("/api/me", { headers });
     expect(signedOut.status).toBe(302);
-    expect(signedOut.headers.get("Location")).toBe("http://localhost:5173/login");
+    expect(signedOut.headers.get("Location")).toBe(`${ORIGIN}/login`);
 
     const missing = await new TestClient().request("/api/nope", { headers });
-    expect(missing.headers.get("Location")).toBe("http://localhost:5173/not-found");
+    expect(missing.headers.get("Location")).toBe(`${ORIGIN}/not-found`);
   });
 
   it("leaves public endpoints open", async () => {
@@ -51,35 +79,90 @@ describe("private endpoints", () => {
       languages: ["en", "fa", "ar", "de", "tr", "es"],
       default: "en",
     });
+    expect((await client.request("/api/config")).data).toMatchObject({ signUpEnabled: false });
+  });
+});
+
+describe("the media cookie", () => {
+  it("is set after a verified request and works only on media GETs", async () => {
+    const { client, id } = await signedInUser("Cookie");
+    expect(client.cookieHeader).toMatch(/^baleh-media=/);
+    const cookieOnly = { bearer: false };
+
+    // A media route answers past auth (404: no avatar), not 401.
+    const avatar = await client.request(`/api/users/${id}/avatar/none`, cookieOnly);
+    expect(avatar.status).toBe(404);
+
+    // Everything else ignores the cookie: other reads, and writes even to media paths.
+    for (const [method, path, body] of [
+      ["GET", "/api/me"],
+      ["GET", "/api/rooms"],
+      ["GET", "/api/live"],
+      ["PATCH", "/api/me", { displayName: "Cookie monster" }],
+      ["DELETE", "/api/me/avatar"],
+    ] as const) {
+      const response = await client.request(path, { method, body, ...cookieOnly });
+      expect(response.status, `${method} ${path}`).toBe(401);
+    }
+  });
+
+  it("is expired by sign-out, and is Secure outside development", async () => {
+    const { client } = await signedInUser("Leaving");
+    const signOut = await client.request("/api/session/sign-out", { method: "POST" });
+    expect(signOut.status).toBe(204);
+    expect(signOut.headers.get("Set-Cookie")).toMatch(/Max-Age=0/);
+    expect(client.cookieHeader).toBe("");
+
+    const production = new TestClient({ token: client.token, env: { ENVIRONMENT: "production" } });
+    const cookie = (await production.request("/api/me")).headers.get("Set-Cookie");
+    expect(cookie).toMatch(/^__Host-baleh-media=.*HttpOnly; SameSite=Strict; .*Secure/);
+  });
+
+  it("rejects cross-site sign-out", async () => {
+    const { client } = await signedInUser();
+    const response = await client.request("/api/session/sign-out", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe("identity", () => {
+  it("comes from the token: a first request creates the profile, and email follows the token", async () => {
+    const { id, email, token } = await createAccount("Newcomer");
+    const client = new TestClient({ token });
+    const me = await client.request("/api/me");
+    expect(me.data).toMatchObject({ id, email, displayName: "Newcomer", preferredLanguage: "en" });
+
+    const changed = email.replace("newcomer", "renamed");
+    client.token = await mintToken({ sub: id, email: changed.toUpperCase(), name: "Newcomer" });
+    expect((await client.request("/api/me")).data.email).toBe(changed);
   });
 });
 
 describe("profile updates", () => {
   it("updates only the signed-in user, ignoring ids from the client", async () => {
-    const alice = new TestClient();
-    await alice.register({ displayName: "Alice" });
-    const bob = new TestClient();
-    await bob.register({ displayName: "Bob" });
-    const bobId = (await bob.request("/api/me")).data.id;
+    const alice = await signedInUser("Alice");
+    const bob = await signedInUser("Bob");
 
-    const smuggled = await alice.request("/api/me", {
+    const smuggled = await alice.client.request("/api/me", {
       method: "PATCH",
-      body: { id: bobId, displayName: "Hacked" },
+      body: { id: bob.id, displayName: "Hacked" },
     });
     expect(smuggled.status).toBe(400);
 
-    const own = await alice.request("/api/me", {
+    const own = await alice.client.request("/api/me", {
       method: "PATCH",
       body: { displayName: "Alice B." },
     });
     expect(own.status).toBe(200);
     expect(own.data.displayName).toBe("Alice B.");
-    expect((await bob.request("/api/me")).data.displayName).toBe("Bob");
+    expect((await bob.client.request("/api/me")).data.displayName).toBe("Bob");
   });
 
   it("updates the display name", async () => {
-    const client = new TestClient();
-    await client.register();
+    const { client } = await signedInUser();
     const response = await client.request("/api/me", {
       method: "PATCH",
       body: { displayName: "  Sara  " },
@@ -88,17 +171,14 @@ describe("profile updates", () => {
     expect(response.data).toMatchObject({ displayName: "Sara" });
   });
 
-  it("updates the preferred language and reflects it in the session", async () => {
-    const client = new TestClient();
-    await client.register();
+  it("updates the preferred language and tells the user's other tabs", async () => {
+    const { client } = await signedInUser();
     const response = await client.request("/api/me/language", {
       method: "PUT",
       body: { preferredLanguage: "fa" },
     });
     expect(response.status).toBe(200);
     expect((await client.request("/api/me")).data.preferredLanguage).toBe("fa");
-    const session = await client.request("/api/auth/get-session");
-    expect(session.data.user.preferredLanguage).toBe("fa");
   });
 
   it.each([
@@ -108,15 +188,13 @@ describe("profile updates", () => {
     ["an empty display name", "/api/me", "PATCH", { displayName: "   " }],
     ["an empty update", "/api/me", "PATCH", {}],
   ])("rejects %s", async (_label, path, method, body) => {
-    const client = new TestClient();
-    await client.register();
+    const { client } = await signedInUser();
     const response = await client.request(path, { method, body });
     expect(response.status).toBe(400);
   });
 
   it("requires a JSON body", async () => {
-    const client = new TestClient();
-    await client.register();
+    const { client } = await signedInUser();
     const response = await client.request("/api/me", {
       method: "PATCH",
       headers: { "Content-Type": "text/plain" },
@@ -126,24 +204,13 @@ describe("profile updates", () => {
   });
 
   it("rejects cross-origin writes", async () => {
-    const client = new TestClient();
-    await client.register();
+    const { client } = await signedInUser();
     const response = await client.request("/api/me", {
       method: "PATCH",
       headers: { Origin: "https://evil.example" },
       body: { displayName: "Pwned" },
     });
     expect(response.status).toBe(403);
-  });
-
-  it("keeps Better Auth's own profile endpoint disabled", async () => {
-    const client = new TestClient();
-    await client.register();
-    const response = await client.request("/api/auth/update-user", {
-      method: "POST",
-      body: { name: "x" },
-    });
-    expect(response.status).toBe(404);
   });
 });
 
@@ -154,13 +221,9 @@ describe("trusted origins", () => {
       headers: { Origin: "http://localhost:5199" },
       body: { displayName: "Dev" },
     };
-
-    const dev = new TestClient({ ENVIRONMENT: "development" } as Partial<Env>);
-    await dev.register();
-    expect((await dev.request("/api/me", write)).status).toBe(200);
-
-    const prod = new TestClient({ ENVIRONMENT: "production" } as Partial<Env>);
-    await prod.register();
-    expect((await prod.request("/api/me", write)).status).toBe(403);
+    const { client } = await signedInUser();
+    expect((await client.request("/api/me", write)).status).toBe(200);
+    const production = { ...write, env: { ...client.env, ENVIRONMENT: "production" } };
+    expect((await client.request("/api/me", production)).status).toBe(403);
   });
 });

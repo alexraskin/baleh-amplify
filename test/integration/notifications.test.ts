@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { queuedEmails, signedInUser, TestClient, uniqueEmail } from "./client.ts";
+import { eventsOfType, signedInUser, TestClient, uniqueEmail } from "./harness.ts";
 
 async function roomWithOwner() {
   const owner = await signedInUser("Owner");
@@ -18,12 +18,13 @@ const notifications = async (client: TestClient) =>
   (await client.request("/api/notifications")).data;
 
 describe("in-app notifications", () => {
-  it("tells an invitee in Baleh, lets them join, tells the room, and emails nobody", async () => {
+  it("tells an invitee in Baleh, live, lets them join, and tells the room", async () => {
     const { owner, roomId } = await roomWithOwner();
     const guest = await signedInUser("Guest");
-    const emailsBefore = queuedEmails.length;
+    const liveBefore = eventsOfType(guest.id, "notifications-changed").length;
 
     expect((await invite(owner.client, roomId, guest.email)).status).toBe(201);
+    expect(eventsOfType(guest.id, "notifications-changed", liveBefore)).not.toHaveLength(0);
 
     const inbox = await notifications(guest.client);
     expect(inbox.unreadCount).toBe(1);
@@ -53,23 +54,15 @@ describe("in-app notifications", () => {
     expect(ownerInbox.notifications).toEqual([
       expect.objectContaining({ type: "member-joined", actorName: "Guest", roomId }),
     ]);
-
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(queuedEmails.slice(emailsBefore)).toEqual([]);
   });
 
-  it("doesn't email or notify an address with no account, which sees it after signing up", async () => {
+  it("shows an invitation to an address with no account once it signs up", async () => {
     const { owner, roomId } = await roomWithOwner();
     const email = uniqueEmail("later");
-    const before = queuedEmails.length;
     await invite(owner.client, roomId, email);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(queuedEmails.slice(before).filter((job) => job.to === email)).toEqual([]);
-
-    const newcomer = new TestClient();
-    await newcomer.register({ email });
-    expect((await newcomer.request("/api/invitations")).data.invitations).toHaveLength(1);
+    const newcomer = await signedInUser("Later", {}, { email });
+    expect((await newcomer.client.request("/api/invitations")).data.invitations).toHaveLength(1);
   });
 
   it("removes the notification when the invitation is revoked", async () => {

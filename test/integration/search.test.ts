@@ -1,9 +1,8 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
-import { normalizeForSearch } from "../shared/search.ts";
-import { seal, translationAad } from "../worker/sealed.ts";
-import { signedInUser } from "./client.ts";
+import { normalizeForSearch } from "../../shared/search.ts";
+import { seal, translationAad } from "../../server/sealed.ts";
+import { signedInUser, env } from "./harness.ts";
 
 /** An English owner and a Persian member sharing a room. */
 async function sharedRoom() {

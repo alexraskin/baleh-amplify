@@ -41,7 +41,12 @@ description = "typecheck + lint + format:check"
 depends = ["typecheck", "lint", "format:check"]
 
 [tasks.test]
-run = "vitest run"
+description = "Unit tests (no services needed)"
+run = "vitest run --project unit"
+
+[tasks."test:integration"]
+description = "API tests against the local Amplify stack (start it with `mise run dev`)"
+run = "vitest run --project integration"
 
 [tasks."test:watch"]
 run = "vitest"

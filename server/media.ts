@@ -288,6 +288,9 @@ export async function sweepOrphanedUploads(env: Env, now = Date.now()) {
             or value in (select "objectKey" from "messageTranscription")
             or value in (select "avatarKey" from "user" where "avatarKey" is not null)
             or value in (select 'rooms/' || "id" || '/avatar/' || "avatarVersion" from "room"
+                         where "avatarVersion" is not null)
+            -- A picture from before versioned keys, still served (routes/media.ts).
+            or value in (select 'rooms/' || "id" || '/avatar' from "room"
                          where "avatarVersion" is not null)`,
       )
         .bind(JSON.stringify(old))

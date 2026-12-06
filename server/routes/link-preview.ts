@@ -35,7 +35,9 @@ export function isFetchable(url: URL, env: Env): boolean {
   if (!host.includes(".") || /\.(localhost|local|internal|arpa|home|lan)\.?$/.test(host)) {
     return false;
   }
-  return new URL(env.APP_URL).hostname !== host;
+  // Not us, nor our subdomains (Amplify serves each branch at <branch>.<app host>).
+  const ours = new URL(env.APP_URL).hostname;
+  return host !== ours && !host.endsWith(`.${ours}`);
 }
 
 /** Loopback, private, link-local, CGNAT, multicast and reserved ranges, v4 and v6. */

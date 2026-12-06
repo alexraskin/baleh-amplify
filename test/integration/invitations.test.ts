@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { signedInUser, TestClient, uniqueEmail } from "./client.ts";
+import type { Env } from "../../server/platform/env.ts";
+import { signedInUser, uniqueEmail } from "./harness.ts";
 
 async function ownerWithRoom(name = "Family") {
   const owner = await signedInUser("Owner");
@@ -24,7 +25,7 @@ describe("inviting", () => {
     expect(created.status).toBe(201);
     expect(created.data).toMatchObject({ email, invitedBy: "Owner" });
     expect(created.data).not.toHaveProperty("emailed");
-    expect(created.data.inviteUrl).toMatch(/^http:\/\/localhost:5173\/invite\/[\w-]{43}$/);
+    expect(created.data.inviteUrl).toMatch(/^http:\/\/localhost:3000\/invite\/[\w-]{43}$/);
 
     const list = await owner.client.request(`/api/rooms/${roomId}/invitations`);
     expect(list.data.invitations).toEqual([
@@ -272,9 +273,8 @@ describe("accepting", () => {
       body: { email },
     });
 
-    const newcomer = new TestClient();
-    await newcomer.register({ email });
-    const accepted = await newcomer.request("/api/invite/accept", {
+    const newcomer = await signedInUser("Later", {}, { email });
+    const accepted = await newcomer.client.request("/api/invite/accept", {
       method: "POST",
       body: { token: tokenOf(invite.data.inviteUrl) },
     });

@@ -59,10 +59,7 @@
     },
     {
       "id": "close",
-      "lines": [
-        "Baleh. Chat with anyone, in any language.",
-        "Built on AWS Amplify Gen 3."
-      ]
+      "lines": ["Baleh. Chat with anyone, in any language.", "Built on AWS Amplify Gen 3."]
     }
   ]
 }
