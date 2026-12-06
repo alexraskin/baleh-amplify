@@ -375,11 +375,12 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
       `insert into "messageTranslation" ("id", "messageId", "targetLanguage", "createdAt", "updatedAt")
        select replace(gen_random_uuid()::text, '-', ''), ?1, u."preferredLanguage", ?2, ?2
        from "roomMember" rm join "user" u on u."id" = rm."userId"
-       where rm."roomId" = ?3 and u."preferredLanguage" != ?4 and ?5 != ''
+       where rm."roomId" = ?3 and u."preferredLanguage" != ?4 and ?5::boolean
          and exists (select 1 from "message" where "id" = ?1 and "clientId" = ?6)
        group by u."preferredLanguage"
        on conflict do nothing`,
-    ).bind(id, createdAt, roomId, language, text, clientId),
+      // Only whether there is text: plaintext never reaches the database, not even as a parameter.
+    ).bind(id, createdAt, roomId, language, text !== "", clientId),
     // Recent activity sorts the room list.
     env.DB.prepare(
       `update "room" set "updatedAt" = greatest("updatedAt", ?1)

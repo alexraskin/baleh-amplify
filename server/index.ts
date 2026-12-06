@@ -4,7 +4,7 @@ import { getAdminAccess, getAdminUsage, getAdminAudit } from "./routes/admin.ts"
 import { getLive, postRoomEvent } from "./routes/live.ts";
 import { runSweep } from "./sweep.ts";
 import { withDeferred } from "./platform/background.ts";
-import { createAuth, mediaCookie, type Auth } from "./session.ts";
+import { createAuth, mediaCookie, signOut, type Auth } from "./session.ts";
 import { errorResponse, HttpError, json } from "./http.ts";
 import {
   acceptInvitation,
@@ -78,6 +78,7 @@ const routes: Record<string, Handler> = {
   "GET /api/admin/usage": (request, env, auth) => getAdminUsage(request, env, auth),
   "GET /api/admin/audit": (request, env, auth) => getAdminAudit(request, env, auth),
   "GET /api/health": () => json({ ok: true }),
+  "POST /api/session/sign-out": (request, env) => signOut(request, env),
   "GET /api/config": (_request, env) =>
     json({
       version: pkg.version,
@@ -175,15 +176,27 @@ const routes: Record<string, Handler> = {
   "POST /api/invite/accept": (request, env, auth) => acceptInvitationByToken(request, env, auth),
 };
 
+/**
+ * Media the browser loads by itself (<img>, <audio>) can't send a Bearer header, so these GET
+ * routes alone also accept the media cookie (server/session.ts). Everything else needs the header.
+ */
+const mediaRoutes = new Set([
+  "GET /api/users/:userId/avatar/:imageId",
+  "GET /api/rooms/:roomId/avatar",
+  "GET /api/rooms/:roomId/messages/:messageId/voice",
+  "GET /api/attachments/:attachmentId",
+]);
+
 interface CompiledRoute {
   method: string;
   segments: string[];
   handler: Handler;
+  media: boolean;
 }
 
 const compiled: CompiledRoute[] = Object.entries(routes).map(([key, handler]) => {
   const [method = "", path = ""] = key.split(" ");
-  return { method, segments: path.split("/"), handler };
+  return { method, segments: path.split("/"), handler, media: mediaRoutes.has(key) };
 });
 
 function matchPath(segments: string[], parts: string[]): Params | null {
@@ -205,18 +218,21 @@ function matchPath(segments: string[], parts: string[]): Params | null {
   return params;
 }
 
-async function route(request: Request, env: Env, auth: Auth): Promise<Response> {
+function findRoute(request: Request) {
   const parts = new URL(request.url).pathname.split("/");
   let pathMatched = false;
   for (const compiledRoute of compiled) {
     const params = matchPath(compiledRoute.segments, parts);
     if (!params) continue;
-    if (compiledRoute.method === request.method) {
-      return compiledRoute.handler(request, env, auth, params);
-    }
+    if (compiledRoute.method === request.method) return { route: compiledRoute, params };
     pathMatched = true;
   }
-  if (pathMatched) throw new HttpError(405, "Method not allowed");
+  return { route: null, pathMatched };
+}
+
+async function route(request: Request, env: Env, found: ReturnType<typeof findRoute>, auth: Auth) {
+  if (found.route) return found.route.handler(request, env, auth, found.params!);
+  if (found.pathMatched) throw new HttpError(405, "Method not allowed");
   throw new HttpError(404, "Not found");
 }
 
@@ -241,10 +257,11 @@ function withSecurityHeaders(response: Response): Response {
 
 /** Answers one API request, after any work it deferred (Lambda freezes once it responds). */
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
-  const auth = createAuth(env, request);
+  const found = findRoute(request);
+  const auth = createAuth(env, request, { acceptMediaCookie: found.route?.media === true });
   let response: Response;
   try {
-    response = await withDeferred(() => route(request, env, auth));
+    response = await withDeferred(() => route(request, env, found, auth));
   } catch (error) {
     response = errorResponse(error);
   }
@@ -255,7 +272,13 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return withSecurityHeaders(Response.redirect(new URL(page, request.url).href, 302));
   }
   const secured = withSecurityHeaders(response);
-  if (auth.bearer && response.status !== 401 && (await auth.user())) {
+  // Sign-out sets its own (expiring) cookie; never refresh over it.
+  if (
+    auth.bearer &&
+    !secured.headers.has("Set-Cookie") &&
+    response.status !== 401 &&
+    (await auth.user())
+  ) {
     secured.headers.append("Set-Cookie", mediaCookie(env, auth.bearer));
   }
   return secured;

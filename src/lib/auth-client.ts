@@ -3,6 +3,8 @@ import { useSyncExternalStore } from "react";
 
 import type { Profile } from "@shared/profile.ts";
 
+import { apiFetch } from "@/lib/api";
+
 /*
  * Sign-in is the Amplify Gen 3 backend's. This wraps its auth client in the small surface the
  * app uses (a session hook, sign-in, two-step, password) and hands the API its JWT. The
@@ -169,6 +171,8 @@ export const authClient = {
       call(backendAuth().signIn.email(params)),
   },
   async signOut() {
+    // First, while the JWT still works: expire the API's media cookie on this origin.
+    await apiFetch("/session/sign-out", { method: "POST" }).catch(() => {});
     cachedToken = null;
     const { error } = await backendAuth().signOut();
     setState({ data: null, isPending: false, error: null });

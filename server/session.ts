@@ -104,8 +104,10 @@ async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
 
 /**
  * Media the browser loads itself (images, audio) can't send a Bearer header, so the API also
- * keeps the latest verified JWT in an HttpOnly cookie, scoped to /api. It is only accepted on
- * GET and HEAD: writes need the header, so a cross-site form can't borrow the cookie.
+ * keeps the latest verified JWT in an HttpOnly cookie. Only the media routes accept it, and only
+ * on GET (server/index.ts): every other read and all writes need the header, so the cookie
+ * can't read messages or mint live tokens, and a cross-site form can't borrow it.
+ * POST /api/session/sign-out expires it.
  */
 export function mediaCookieName(env: Env) {
   return env.ENVIRONMENT === "development" ? "baleh-media" : "__Host-baleh-media";
@@ -119,12 +121,17 @@ function readCookie(request: Request, name: string) {
   return "";
 }
 
-export function createAuth(env: Env, request: Request): Auth {
+export function createAuth(
+  env: Env,
+  request: Request,
+  { acceptMediaCookie = false }: { acceptMediaCookie?: boolean } = {},
+): Auth {
   let resolved: Promise<SessionUser | null> | undefined;
   const header = request.headers.get("Authorization") ?? "";
   const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  const safe = request.method === "GET" || request.method === "HEAD";
-  const token = bearer || (safe ? readCookie(request, mediaCookieName(env)) : "");
+  const cookieAllowed =
+    acceptMediaCookie && (request.method === "GET" || request.method === "HEAD");
+  const token = bearer || (cookieAllowed ? readCookie(request, mediaCookieName(env)) : "");
   return {
     bearer: bearer && bearer !== readCookie(request, mediaCookieName(env)) ? bearer : null,
     user() {
@@ -214,4 +221,17 @@ export async function chargeDailyBudget(
     .bind(userId, day, characters, DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT)
     .first();
   if (!row) throw new HttpError(429, "Daily message limit reached. Try again tomorrow.");
+}
+
+/** Expires the media cookie. The browser calls this when signing out, before the auth service. */
+export function signOut(request: Request, env: Env) {
+  assertSameOrigin(request, env);
+  const secure = env.ENVIRONMENT === "development" ? "" : "; Secure";
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Set-Cookie": `${mediaCookieName(env)}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
+      "Cache-Control": "no-store",
+    },
+  });
 }

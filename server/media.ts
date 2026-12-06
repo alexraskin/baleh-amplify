@@ -213,8 +213,11 @@ async function reencode(bytes: Uint8Array, contentType: ImageType) {
   return { bytes: clean, contentType: format, size: clean.byteLength };
 }
 
-/** Streams a private object to an already-authorized caller. */
-export async function serveObject(env: Env, key: string, cacheSeconds = 86_400) {
+/**
+ * Streams a private object to an already-authorized caller. Without `cacheSeconds` (attachments,
+ * voice) nothing is cached, so a signed-out or removed member's browser keeps no copy.
+ */
+export async function serveObject(env: Env, key: string, cacheSeconds?: number) {
   const object = await env.MEDIA.get(key);
   if (!object) throw new HttpError(404, "Not found");
   const contentType = object.contentType ?? "";
@@ -225,7 +228,7 @@ export async function serveObject(env: Env, key: string, cacheSeconds = 86_400) 
       "Content-Type": playable ? contentType : "application/octet-stream",
       "Content-Length": String(object.size),
       "Content-Disposition": "inline",
-      "Cache-Control": `private, max-age=${cacheSeconds}`,
+      "Cache-Control": cacheSeconds ? `private, max-age=${cacheSeconds}` : "private, no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
       ETag: object.etag,
