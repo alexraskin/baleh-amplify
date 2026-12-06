@@ -32,7 +32,7 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 ## Why Baleh
 
-*Baleh* (بله) is Persian for "yes".
+_Baleh_ (بله) is Persian for "yes".
 
 People who matter to each other don't always share a language: families spread across
 countries, friends who met abroad, neighbors who moved from elsewhere, volunteers and the
@@ -126,27 +126,27 @@ and an EventBridge schedule calls the API every five minutes to complete it.
 
 ### What Amplify Gen 3 does here
 
-| | |
-|---|---|
-| **Hosting** | The Vite build is served statically; `/api/*` runs on Amplify's Node.js compute via `@aws-amplifygen3/adapter-nodejs`. |
-| **Database** | Managed Postgres per environment and per branch, with migrations in `migrations/` applied on every deploy. Row-level security is on for every table; only server code, connected through `@aws-amplifygen3/db-js`, can reach them. |
-| **Sign-in** | Amplify's managed auth with two-step verification (TOTP and backup codes). The API verifies the user's JWT against the backend's JWKS, with no extra round trip. Sign-up is invite-only. |
-| **Integrations** | An S3 integration per environment and a Bedrock integration inject `BUCKET_*` and `BEDROCK_*` into the runtime, scoped by the environment's IAM role. |
-| **Environments** | `preview` and `production` each get their own database, bucket, live-update API, secrets and grants, so a preview build can never touch production data. |
-| **Local stack** | `aws amplifygen3 local run` runs Postgres, auth and a mail catcher in Docker, next to the API and Vite. |
+|                  |                                                                                                                                                                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Hosting**      | The Vite build is served statically; `/api/*` runs on Amplify's Node.js compute via `@aws-amplifygen3/adapter-nodejs`.                                                                                                             |
+| **Database**     | Managed Postgres per environment and per branch, with migrations in `migrations/` applied on every deploy. Row-level security is on for every table; only server code, connected through `@aws-amplifygen3/db-js`, can reach them. |
+| **Sign-in**      | Amplify's managed auth with two-step verification (TOTP and backup codes). The API verifies the user's JWT against the backend's JWKS, with no extra round trip. Sign-up is invite-only.                                           |
+| **Integrations** | An S3 integration per environment and a Bedrock integration inject `BUCKET_*` and `BEDROCK_*` into the runtime, scoped by the environment's IAM role.                                                                              |
+| **Environments** | `preview` and `production` each get their own database, bucket, live-update API, secrets and grants, so a preview build can never touch production data.                                                                           |
+| **Local stack**  | `aws amplifygen3 local run` runs Postgres, auth and a mail catcher in Docker, next to the API and Vite.                                                                                                                            |
 
 ### AWS services
 
-| Service | Role |
-|---|---|
-| AWS Amplify Gen 3 | Hosting, API compute, managed Postgres, sign-in, managed firewall |
-| Amazon Bedrock | Translation (Claude Haiku via a cross-Region inference profile) |
-| Amazon Transcribe | Voice message transcription with automatic language detection |
-| AWS AppSync Events | Real-time WebSocket channels, one per user |
-| AWS Lambda | AppSync authorizer: a socket may subscribe only to its own channel |
-| Amazon S3 | Private media, one bucket per environment; presigned uploads |
-| Amazon EventBridge | Scheduled maintenance (outbox sweep, orphaned uploads) |
-| AWS IAM | One least-privilege role per Amplify environment |
+| Service            | Role                                                               |
+| ------------------ | ------------------------------------------------------------------ |
+| AWS Amplify Gen 3  | Hosting, API compute, managed Postgres, sign-in, managed firewall  |
+| Amazon Bedrock     | Translation (Claude Haiku via a cross-Region inference profile)    |
+| Amazon Transcribe  | Voice message transcription with automatic language detection      |
+| AWS AppSync Events | Real-time WebSocket channels, one per user                         |
+| AWS Lambda         | AppSync authorizer: a socket may subscribe only to its own channel |
+| Amazon S3          | Private media, one bucket per environment; presigned uploads       |
+| Amazon EventBridge | Scheduled maintenance (outbox sweep, orphaned uploads)             |
+| AWS IAM            | One least-privilege role per Amplify environment                   |
 
 ## Security and privacy
 
@@ -188,12 +188,12 @@ Locally there is no AppSync socket, so the app refreshes every few seconds inste
 Translations run when `BEDROCK_REGION` and `TRANSLATION_MODEL_ID` are set in `.env.local`
 and you have AWS credentials.
 
-| Command | |
-|---|---|
-| `mise run check` | Typecheck, lint, format check |
-| `mise run test` | Tests |
-| `mise run db:migration "add things"` | New migration file |
-| `mise run db:migrate` | Apply migrations to the local stack |
+| Command                              |                                     |
+| ------------------------------------ | ----------------------------------- |
+| `mise run check`                     | Typecheck, lint, format check       |
+| `mise run test`                      | Tests                               |
+| `mise run db:migration "add things"` | New migration file                  |
+| `mise run db:migrate`                | Apply migrations to the local stack |
 
 ## Deploy
 
@@ -221,14 +221,14 @@ Create accounts in the Amplify console or with
 The app runs on the Amplify Gen 3 free (Basic) plan: hosting, API compute, the managed
 Postgres backends and sign-in. Everything else is pay-per-use, and idle costs next to nothing:
 
-| Service | What drives cost |
-|---|---|
-| Amazon Bedrock | Tokens per translated message, times the languages a room needs. Each user has a daily character budget. |
-| Amazon Transcribe | Seconds of voice audio (60 s maximum per message). |
-| AWS AppSync Events | Connection minutes and published events. |
-| Amazon S3 | Stored photos and voice notes, plus requests. |
-| AWS Lambda | One short authorizer call per socket connect and subscribe. |
-| Amazon EventBridge | One scheduled call every five minutes. |
+| Service            | What drives cost                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| Amazon Bedrock     | Tokens per translated message, times the languages a room needs. Each user has a daily character budget. |
+| Amazon Transcribe  | Seconds of voice audio (60 s maximum per message).                                                       |
+| AWS AppSync Events | Connection minutes and published events.                                                                 |
+| Amazon S3          | Stored photos and voice notes, plus requests.                                                            |
+| AWS Lambda         | One short authorizer call per socket connect and subscribe.                                              |
+| Amazon EventBridge | One scheduled call every five minutes.                                                                   |
 
 ## Built with
 
