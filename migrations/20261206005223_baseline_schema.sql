@@ -13,9 +13,10 @@
 --   * Deleting a user never deletes messages others have seen: authorship is nulled
 --     (shown as a former member) so conversation history survives.
 
-create schema private;
+-- Idempotent: `local reset` clears public but keeps this schema.
+create schema if not exists private;
 
-create function private.iso_now() returns text
+create or replace function private.iso_now() returns text
   language sql stable
   as $$ select to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') $$;
 
