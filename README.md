@@ -13,7 +13,7 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 <br />
 
-<a href=".github/assets/demo.mp4?raw=true"><img src=".github/assets/demo.jpg" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
+<a href="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96"><img src="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
 
 <sub>▶ Watch the demo (1:44)</sub>
 
