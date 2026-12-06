@@ -6,12 +6,12 @@ output "app_arn" {
   value = module.app.app_arn
 }
 
-output "media_bucket" {
-  value = module.media.bucket_name
+output "media_buckets" {
+  value = { for environment, media in module.media : environment => media.bucket_name }
 }
 
-output "realtime_ws_url" {
-  value = module.realtime.ws_url
+output "realtime_ws_urls" {
+  value = { for environment, realtime in module.realtime : environment => realtime.ws_url }
 }
 
 output "message_key_production" {

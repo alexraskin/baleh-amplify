@@ -40,8 +40,11 @@ function transcribe(env: Env) {
   return client;
 }
 
-/** Job names are unique per account and Region; the message id makes retries idempotent. */
-const jobName = (messageId: string) => `baleh-${messageId}`;
+/**
+ * Job names are unique per account and Region; the message id makes retries idempotent, and the
+ * environment's prefix keeps preview and production jobs apart.
+ */
+const jobName = (env: Env, messageId: string) => `${env.TRANSCRIBE_PREFIX}-${messageId}`;
 
 /** Starts the Transcribe job for a voice message. Safe to repeat. */
 export async function transcribeMessage(env: Env, messageId: string) {
@@ -55,7 +58,7 @@ export async function transcribeMessage(env: Env, messageId: string) {
   try {
     await transcribe(env).send(
       new StartTranscriptionJobCommand({
-        TranscriptionJobName: jobName(messageId),
+        TranscriptionJobName: jobName(env, messageId),
         Media: { MediaFileUri: `s3://${env.MEDIA_BUCKET}/${row.objectKey}` },
         MediaFormat: "wav",
         IdentifyLanguage: true,
@@ -73,7 +76,7 @@ export async function transcribeMessage(env: Env, messageId: string) {
 /** Collects one job's result, if it's done. */
 async function collect(env: Env, messageId: string, roomId: string) {
   const { TranscriptionJob: job } = await transcribe(env).send(
-    new GetTranscriptionJobCommand({ TranscriptionJobName: jobName(messageId) }),
+    new GetTranscriptionJobCommand({ TranscriptionJobName: jobName(env, messageId) }),
   );
   if (!job) return;
   if (job.TranscriptionJobStatus === "FAILED") return fail(env, messageId, roomId);

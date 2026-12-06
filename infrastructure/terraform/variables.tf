@@ -27,7 +27,7 @@ variable "repository_url" {
 variable "translation_model" {
   description = "Bedrock system-defined inference profile id used for translations."
   type        = string
-  default     = "us.anthropic.claude-haiku-5-5"
+  default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 
 variable "max_backend_capacity_units" {
@@ -51,4 +51,10 @@ variable "deletion_protection" {
 variable "tags" {
   type    = map(string)
   default = {}
+}
+
+variable "preview_upload_origins" {
+  description = "Origins allowed to upload to the preview bucket (preview deployment URLs)."
+  type        = list(string)
+  default     = ["https://*.amplify.app"]
 }

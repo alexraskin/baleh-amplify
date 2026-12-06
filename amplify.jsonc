@@ -11,6 +11,22 @@
     "output_directory": ".amplify"
   },
   "spa_fallback": "/index.html",
+  // The Node.js adapter's deployments don't apply spa_fallback, so each client route (React Router,
+  // src/app/router.tsx) is rewritten to the app shell. Keep in step when adding a page.
+  "routes": {
+    "/login": { "to": "/index.html" },
+    "/rooms": { "to": "/index.html" },
+    "/rooms/*": { "to": "/index.html" },
+    "/invite/*": { "to": "/index.html" },
+    "/settings": { "to": "/index.html" },
+    "/notifications": { "to": "/index.html" },
+    "/admin": { "to": "/index.html" },
+    "/admin/*": { "to": "/index.html" },
+    "/privacy": { "to": "/index.html" },
+    "/terms": { "to": "/index.html" },
+    "/support": { "to": "/index.html" },
+    "/not-found": { "to": "/index.html" }
+  },
   "backend": {
     "auth": {
       "appName": "Baleh",

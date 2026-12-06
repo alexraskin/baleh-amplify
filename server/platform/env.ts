@@ -24,6 +24,8 @@ export interface Env {
   /** The media bucket (s3 integration), for Transcribe job input. Absent in local dev. */
   MEDIA_BUCKET: string | undefined;
   TRANSCRIBE_REGION: string | undefined;
+  /** Transcribe job-name prefix, unique per environment (its IAM grant is scoped to it). */
+  TRANSCRIBE_PREFIX: string;
   /** AppSync Events HTTP endpoint (https://<id>.appsync-api.<region>.amazonaws.com/event). */
   REALTIME_HTTP_URL: string | undefined;
   REALTIME_WS_URL: string | undefined;
@@ -49,6 +51,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     REALTIME_REGION: optional("REALTIME_REGION"),
     MEDIA_BUCKET: optional("BUCKET_NAME"),
     TRANSCRIBE_REGION: optional("BUCKET_REGION"),
+    TRANSCRIBE_PREFIX: source.TRANSCRIBE_PREFIX ?? "baleh-dev",
     SWEEP_SECRET: optional("SWEEP_SECRET"),
     VAPID_PUBLIC_KEY: optional("VAPID_PUBLIC_KEY"),
     VAPID_PRIVATE_KEY: optional("VAPID_PRIVATE_KEY"),

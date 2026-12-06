@@ -38,12 +38,15 @@ resource "awscc_amplifygen3_app" "this" {
 }
 
 # First-party integrations: Amplify injects BUCKET_NAME/BUCKET_REGION and
-# BEDROCK_REGION/BEDROCK_MODEL_ID into every connected environment.
+# BEDROCK_REGION/BEDROCK_MODEL_ID into the environments they're connected to. Each environment
+# gets its own media integration, connected only to it.
 resource "awscc_amplifygen3_integration_configuration" "media" {
-  integration_name    = "${var.name}-media"
+  for_each = var.environments
+
+  integration_name    = "${each.value.name}-media"
   integration_type_id = "aws:s3:bucket"
   resource_configuration = {
-    s3 = { bucket_arn = var.bucket_arn }
+    s3 = { bucket_arn = each.value.bucket_arn }
   }
 }
 
@@ -58,16 +61,17 @@ resource "awscc_amplifygen3_integration_configuration" "translation" {
   }
 }
 
-resource "awscc_amplifygen3_integration_connection" "this" {
-  for_each = {
-    for pair in setproduct(["media", "translation"], tolist(local.environments)) :
-    "${pair[0]}-${pair[1]}" => { integration = pair[0], environment = pair[1] }
-  }
+resource "awscc_amplifygen3_integration_connection" "media" {
+  for_each = local.environments
 
-  integration_arn = (each.value.integration == "media"
-    ? awscc_amplifygen3_integration_configuration.media.integration_arn
-  : awscc_amplifygen3_integration_configuration.translation.integration_arn)
-  environment_arn = (each.value.environment == "production"
-    ? awscc_amplifygen3_app.this.production_environment.environment_arn
-  : awscc_amplifygen3_app.this.preview_environment.environment_arn)
+  integration_arn = awscc_amplifygen3_integration_configuration.media[each.key].integration_arn
+  environment_arn = local.environment_arns[each.key]
+}
+
+# Bedrock grants model access only, so one integration serves both environments.
+resource "awscc_amplifygen3_integration_connection" "translation" {
+  for_each = local.environments
+
+  integration_arn = awscc_amplifygen3_integration_configuration.translation.integration_arn
+  environment_arn = local.environment_arns[each.key]
 }

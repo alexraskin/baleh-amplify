@@ -67,13 +67,13 @@ data "aws_iam_policy_document" "environment" {
   statement {
     sid       = "MediaObjects"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${var.bucket_arn}/*"]
+    resources = ["${var.environments[each.key].bucket_arn}/*"]
   }
 
   statement {
     sid       = "MediaList"
     actions   = ["s3:ListBucket"]
-    resources = [var.bucket_arn]
+    resources = [var.environments[each.key].bucket_arn]
   }
 
   statement {
@@ -89,12 +89,12 @@ data "aws_iam_policy_document" "environment" {
   statement {
     sid       = "TranscribeVoice"
     actions   = ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob"]
-    resources = ["arn:aws:transcribe:${var.region}:${var.account_id}:transcription-job/baleh-*"]
+    resources = ["arn:aws:transcribe:${var.region}:${var.account_id}:transcription-job/${var.environments[each.key].variables.TRANSCRIBE_PREFIX}-*"]
   }
 
   statement {
     sid       = "PublishLiveUpdates"
     actions   = ["appsync:EventPublish"]
-    resources = var.realtime_publish_arns
+    resources = var.environments[each.key].realtime_publish_arns
   }
 }

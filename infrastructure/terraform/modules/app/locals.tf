@@ -1,5 +1,5 @@
 locals {
-  environments = toset(["preview", "production"])
+  environments = toset(keys(var.environments))
 
   app_arn = "arn:aws:amplifygen3:${var.region}:${var.account_id}:app/${var.app_name}"
 
@@ -17,7 +17,7 @@ locals {
   environment_variables = {
     for environment in local.environments : environment => concat(
       [
-        for key, value in var.variables : {
+        for key, value in var.environments[environment].variables : {
           key = key, value = value, type = "PLAINTEXT", scope = "ALL", comment = null
         }
       ],
@@ -27,5 +27,12 @@ locals {
         }
       ],
     )
+  }
+}
+
+locals {
+  environment_arns = {
+    production = awscc_amplifygen3_app.this.production_environment.environment_arn
+    preview    = awscc_amplifygen3_app.this.preview_environment.environment_arn
   }
 }

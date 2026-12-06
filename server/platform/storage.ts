@@ -94,7 +94,10 @@ export function s3Store(bucket: string, region: string): MediaStore {
           uploaded: object.LastModified ?? new Date(0),
           contentType: object.ContentType,
           metadata: object.Metadata ?? {},
-          body: body.transformToWebStream() as ReadableStream<Uint8Array>,
+          // The SDK body can be consumed once, one way: read it only when asked.
+          get body() {
+            return body.transformToWebStream() as ReadableStream<Uint8Array>;
+          },
           bytes: () => body.transformToByteArray(),
         };
       } catch (error) {
