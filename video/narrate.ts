@@ -30,7 +30,15 @@ for (const scene of script.scenes) {
     );
     writeFileSync(`public/${file}`, await AudioStream!.transformToByteArray());
     const seconds = Number(
-      execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", `public/${file}`])
+      execFileSync("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "csv=p=0",
+        `public/${file}`,
+      ])
         .toString()
         .trim(),
     );

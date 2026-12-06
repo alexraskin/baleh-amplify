@@ -55,10 +55,7 @@
     },
     {
       "id": "close",
-      "lines": [
-        "Baleh. Chat with anyone, in any language.",
-        "Try it at baleh dot amplify dot app."
-      ]
+      "lines": ["Baleh. Chat with anyone, in any language.", "Try it at baleh dot amplify dot app."]
     }
   ]
 }

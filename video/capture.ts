@@ -43,15 +43,33 @@ export async function capture(page: Page, dir: string, size: { width: number; he
       const lines = ["ffconcat version 1.0"];
       frames.forEach((frame, i) => {
         const next = frames[i + 1]?.at ?? end;
-        lines.push(`file '${frame.file.split("/").pop()}'`, `duration ${Math.max(0.001, next - frame.at).toFixed(4)}`);
+        lines.push(
+          `file '${frame.file.split("/").pop()}'`,
+          `duration ${Math.max(0.001, next - frame.at).toFixed(4)}`,
+        );
       });
       lines.push(`file '${frames.at(-1)!.file.split("/").pop()}'`);
       writeFileSync(`${dir}/frames.ffconcat`, lines.join("\n"));
       execFileSync("ffmpeg", [
-        "-v", "error", "-y",
-        "-f", "concat", "-safe", "0", "-i", `${dir}/frames.ffconcat`,
-        "-vf", `fps=30,scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease,pad=${size.width}:${size.height}:(ow-iw)/2:(oh-ih)/2:white`,
-        "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        `${dir}/frames.ffconcat`,
+        "-vf",
+        `fps=30,scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease,pad=${size.width}:${size.height}:(ow-iw)/2:(oh-ih)/2:white`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "slow",
+        "-crf",
+        "16",
+        "-pix_fmt",
+        "yuv420p",
         output,
       ]);
     },

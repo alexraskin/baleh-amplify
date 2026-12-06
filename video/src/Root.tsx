@@ -15,7 +15,9 @@ export function Root() {
       // Scene lengths follow the narration (Polly) and the recorded beats, so they're read
       // from public/ at render time.
       calculateMetadata={async () => {
-        const manifest = (await (await fetch(staticFile("narration/manifest.json"))).json()) as Manifest;
+        const manifest = (await (
+          await fetch(staticFile("narration/manifest.json"))
+        ).json()) as Manifest;
         const timeline = (await (await fetch(staticFile("clips/timeline.json"))).json()) as Beat[];
         const scenes = planScenes(manifest, timeline);
         const seconds = scenes.reduce((sum, scene) => sum + scene.seconds, 0);
