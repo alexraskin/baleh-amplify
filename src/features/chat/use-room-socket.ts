@@ -2,7 +2,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  PING,
   TYPING_TIMEOUT_MS,
   type ClientEvent,
   type PresenceUser,
@@ -11,6 +10,8 @@ import {
 import type { RoomDetail } from "@shared/rooms.ts";
 
 import { roomKeys } from "@/features/rooms/queries";
+import { apiFetch, ApiError } from "@/lib/api";
+import { presenceHeartbeatMs, subscribeLive } from "@/lib/live";
 
 import {
   addMessages,
@@ -23,11 +24,6 @@ import {
 
 export type ConnectionStatus = "connecting" | "open" | "reconnecting";
 
-/** Close codes from the server that mean "don't come back" (see worker/chat-room.ts). */
-const TERMINAL_CLOSE_CODES = new Set([4403, 4404]);
-
-const KEEPALIVE_MS = 25_000;
-const MAX_BACKOFF_MS = 30_000;
 /** Re-announce typing this often while it continues, well inside the timeout. */
 const TYPING_REFRESH_MS = TYPING_TIMEOUT_MS / 2;
 /** Stop announcing typing after this long without a keystroke. */
@@ -38,29 +34,23 @@ export interface TypingUser {
   displayName: string;
 }
 
-function socketUrl(roomId: string) {
-  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${location.host}/api/rooms/${encodeURIComponent(roomId)}/ws`;
-}
-
 /**
- * Keeps a live connection to a room: merges incoming messages into the cache,
- * tracks presence and typing, and reconnects with backoff. Every (re)connect
- * catches up from D1, so nothing sent while offline is lost.
+ * Keeps a room live: merges incoming messages into the cache, tracks presence and typing.
+ * Events arrive on the user's live connection (src/lib/live.ts); this view reports its own
+ * presence, visibility and typing over HTTP. Every resync catches up from the API, so
+ * nothing sent while offline is lost.
  */
 export function useRoomSocket(roomId: string, currentUserId: string) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [online, setOnline] = useState<PresenceUser[]>([]);
   const [typing, setTyping] = useState<TypingUser[]>([]);
-  const socketRef = useRef<WebSocket | null>(null);
+  const sendRef = useRef<(event: ClientEvent) => void>(() => {});
 
   useEffect(() => {
     let disposed = false;
-    let attempt = 0;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-    let keepalive: ReturnType<typeof setInterval> | undefined;
     const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const path = `/rooms/${encodeURIComponent(roomId)}/events`;
 
     function clearTyping(userId: string) {
       clearTimeout(typingTimers.get(userId));
@@ -68,9 +58,8 @@ export function useRoomSocket(roomId: string, currentUserId: string) {
       setTyping((users) => users.filter((user) => user.userId !== userId));
     }
 
-    function handle(event: ServerEvent) {
+    function handleRoom(event: ServerEvent) {
       switch (event.type) {
-        case "ready":
         case "presence":
           setOnline(event.online);
           break;
@@ -129,97 +118,63 @@ export function useRoomSocket(roomId: string, currentUserId: string) {
       }
     }
 
-    function connect() {
-      clearTimeout(reconnectTimer);
-      if (disposed) return;
-      const ws = new WebSocket(socketUrl(roomId));
-      socketRef.current = ws;
-
-      ws.addEventListener("open", () => {
-        attempt = 0;
-        setStatus("open");
-        sendVisibility();
-        keepalive = setInterval(() => ws.send(PING), KEEPALIVE_MS);
-        catchUp(queryClient, roomId).catch(() => {
-          // The next reconnect tries again; live events still flow meanwhile.
+    async function report(event: ClientEvent | { type: "leave" }) {
+      try {
+        const result = await apiFetch<{ online: PresenceUser[] }>(path, {
+          method: "POST",
+          json: event,
+          keepalive: event.type === "leave",
         });
-      });
-
-      ws.addEventListener("message", (message) => {
-        if (typeof message.data !== "string" || message.data === "pong") return;
-        try {
-          handle(JSON.parse(message.data) as ServerEvent);
-        } catch {
-          // Ignore malformed frames.
-        }
-      });
-
-      ws.addEventListener("close", (event) => {
-        clearInterval(keepalive);
-        if (socketRef.current === ws) socketRef.current = null;
-        setOnline([]);
-        for (const userId of typingTimers.keys()) clearTyping(userId);
         if (disposed) return;
-
-        // A failed handshake (signed out, removed) looks like any other drop, so ask the
-        // API: if the room is gone for us, the room page shows that and unmounts this hook.
-        void queryClient.invalidateQueries({ queryKey: roomKeys.detail(roomId), exact: true });
-        if (TERMINAL_CLOSE_CODES.has(event.code)) {
+        setOnline(result.online);
+        setStatus("open");
+      } catch (error) {
+        if (disposed) return;
+        // Removed from the room, or it's gone: the room page shows that and unmounts this.
+        if (error instanceof ApiError && error.status === 404) {
+          void queryClient.invalidateQueries({ queryKey: roomKeys.detail(roomId), exact: true });
           void queryClient.invalidateQueries({ queryKey: roomKeys.all, exact: true });
-          return;
+        } else {
+          setStatus("reconnecting");
         }
-
-        setStatus("reconnecting");
-        const backoff = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempt);
-        attempt += 1;
-        reconnectTimer = setTimeout(connect, backoff / 2 + Math.random() * (backoff / 2));
-      });
+      }
     }
+    sendRef.current = (event) => void report(event);
 
     /** Tells the room whether it's on screen; hidden tabs still get push notifications. */
     function sendVisibility() {
-      const ws = socketRef.current;
-      if (ws?.readyState !== WebSocket.OPEN) return;
-      const event: ClientEvent = {
-        type: "visibility",
-        visible: document.visibilityState === "visible",
-      };
-      ws.send(JSON.stringify(event));
+      void report({ type: "visibility", visible: document.visibilityState === "visible" });
     }
 
-    /** Skip the backoff when the network or tab comes back. */
-    function reconnectNow() {
-      if (!socketRef.current && !disposed && document.visibilityState === "visible") {
-        attempt = 0;
-        connect();
-      }
+    function resync() {
+      sendVisibility();
+      catchUp(queryClient, roomId).catch(() => {
+        // The next resync tries again; live events still flow meanwhile.
+      });
     }
 
-    connect();
-    window.addEventListener("online", reconnectNow);
-    document.addEventListener("visibilitychange", reconnectNow);
+    const unsubscribe = subscribeLive((event) => {
+      if (event.type === "room" && event.roomId === roomId) handleRoom(event.event);
+    }, resync);
+    resync();
+    const heartbeat = setInterval(sendVisibility, presenceHeartbeatMs());
     document.addEventListener("visibilitychange", sendVisibility);
 
     return () => {
       disposed = true;
-      clearTimeout(reconnectTimer);
-      clearInterval(keepalive);
+      unsubscribe();
+      clearInterval(heartbeat);
       for (const timer of typingTimers.values()) clearTimeout(timer);
-      window.removeEventListener("online", reconnectNow);
-      document.removeEventListener("visibilitychange", reconnectNow);
       document.removeEventListener("visibilitychange", sendVisibility);
-      socketRef.current?.close(1000, "Leaving room");
-      socketRef.current = null;
+      void report({ type: "leave" });
+      sendRef.current = () => {};
       setStatus("connecting");
       setOnline([]);
       setTyping([]);
     };
   }, [roomId, currentUserId, queryClient]);
 
-  const send = useCallback((event: ClientEvent) => {
-    const ws = socketRef.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
-  }, []);
+  const send = useCallback((event: ClientEvent) => sendRef.current(event), []);
 
   return { status, online, typing, send };
 }

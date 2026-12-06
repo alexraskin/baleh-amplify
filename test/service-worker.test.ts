@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-// Browser code, typed against the DOM; this project has Worker types, so load it untyped.
+// Browser code, typed against the DOM; tests have Node types, so load it untyped.
 const browserPush = "../src/lib/push.ts";
 const { isSafePath, pushSupport } = (await import(/* @vite-ignore */ browserPush)) as {
   isSafePath: (value: unknown) => boolean;
@@ -25,13 +25,14 @@ let windows: {
 }[] = [];
 
 beforeAll(async () => {
-  // The worker's global stands in for the service worker's `self`.
-  vi.spyOn(globalThis, "addEventListener").mockImplementation(
-    ((type: string, listener: Listener) =>
-      void listeners.set(type, listener)) as typeof addEventListener,
-  );
+  // The test's global stands in for the service worker's `self`.
+  // Set directly, not stubbed: the push-support tests below unstub their own globals.
   Object.assign(globalThis, {
-    location: new URL("https://baleh.dev/sw.js"),
+    self: globalThis,
+    addEventListener: (type: string, listener: Listener) => void listeners.set(type, listener),
+  });
+  Object.assign(globalThis, {
+    location: new URL("https://baleh.amplify.app/sw.js"),
     registration: {
       showNotification: async (title: string, options: Record<string, unknown>) =>
         void shown.push({ title, options }),
@@ -111,7 +112,7 @@ describe("service worker", () => {
   });
 
   it("focuses an open tab and navigates it to the room, closing the notification", async () => {
-    const other = fakeWindow("https://baleh.dev/settings");
+    const other = fakeWindow("https://baleh.amplify.app/settings");
     const { notification, done } = click("/rooms/r1");
     await done;
     expect(notification.close).toHaveBeenCalled();
@@ -121,8 +122,8 @@ describe("service worker", () => {
   });
 
   it("prefers the tab already showing that room", async () => {
-    const focused = fakeWindow("https://baleh.dev/rooms", true);
-    const room = fakeWindow("https://baleh.dev/rooms/r1");
+    const focused = fakeWindow("https://baleh.amplify.app/rooms", true);
+    const room = fakeWindow("https://baleh.amplify.app/rooms/r1");
     await click("/rooms/r1").done;
     expect(room.focus).toHaveBeenCalled();
     expect(focused.focus).not.toHaveBeenCalled();

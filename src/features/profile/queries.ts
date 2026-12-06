@@ -65,7 +65,6 @@ export function useAppConfig() {
       apiFetch<{
         signUpEnabled: boolean;
         vapidPublicKey: string | null;
-        turnstileSiteKey: string | null;
       }>("/config"),
     staleTime: Infinity,
   });

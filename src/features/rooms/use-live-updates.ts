@@ -1,16 +1,14 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { PING, type ServerEvent } from "@shared/messages.ts";
+import type { ServerEvent } from "@shared/messages.ts";
 import type { RoomSummary } from "@shared/rooms.ts";
 
 import { notificationsKey } from "@/features/notifications/queries";
 import { profileQueryKey } from "@/features/profile/queries";
+import { subscribeLive } from "@/lib/live";
 
 import { myInvitationsKey, roomKeys } from "./queries";
-
-const KEEPALIVE_MS = 25_000;
-const MAX_BACKOFF_MS = 30_000;
 
 /**
  * Refetches the room list, and a room's details and pending invitations (or every
@@ -53,20 +51,13 @@ function refetchAll(queryClient: QueryClient) {
 }
 
 /**
- * The signed-in user's own socket, open on every page. The server says what
- * changed (rooms, memberships, invitations, profile) and this refetches it.
+ * Live updates for the signed-in user, on every page. The server says what changed (rooms,
+ * memberships, invitations, profile) and this refetches it. Room events are the room view's.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    let disposed = false;
-    let attempt = 0;
-    let connectedBefore = false;
-    let socket: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-    let keepalive: ReturnType<typeof setInterval> | undefined;
-
     function handle(event: ServerEvent) {
       switch (event.type) {
         case "room-changed":
@@ -88,59 +79,6 @@ export function useLiveUpdates() {
       }
     }
 
-    function connect() {
-      clearTimeout(reconnectTimer);
-      if (disposed) return;
-      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
-      socket = ws;
-
-      ws.addEventListener("open", () => {
-        attempt = 0;
-        keepalive = setInterval(() => ws.send(PING), KEEPALIVE_MS);
-        // Anything could have changed while we were away.
-        if (connectedBefore) refetchAll(queryClient);
-        connectedBefore = true;
-      });
-
-      ws.addEventListener("message", (message) => {
-        if (typeof message.data !== "string" || message.data === "pong") return;
-        try {
-          handle(JSON.parse(message.data) as ServerEvent);
-        } catch {
-          // Ignore malformed frames.
-        }
-      });
-
-      ws.addEventListener("close", () => {
-        clearInterval(keepalive);
-        if (socket === ws) socket = null;
-        if (disposed) return;
-        const backoff = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempt);
-        attempt += 1;
-        reconnectTimer = setTimeout(connect, backoff / 2 + Math.random() * (backoff / 2));
-      });
-    }
-
-    /** Skip the backoff when the network or tab comes back. */
-    function reconnectNow() {
-      if (!socket && !disposed && document.visibilityState === "visible") {
-        attempt = 0;
-        connect();
-      }
-    }
-
-    connect();
-    window.addEventListener("online", reconnectNow);
-    document.addEventListener("visibilitychange", reconnectNow);
-
-    return () => {
-      disposed = true;
-      clearTimeout(reconnectTimer);
-      clearInterval(keepalive);
-      window.removeEventListener("online", reconnectNow);
-      document.removeEventListener("visibilitychange", reconnectNow);
-      socket?.close(1000, "Signed out");
-    };
+    return subscribeLive(handle, () => refetchAll(queryClient));
   }, [queryClient]);
 }

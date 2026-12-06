@@ -235,10 +235,6 @@ export type ServerEvent =
       readThrough: string | null;
     };
 
-/** Text the server answers to a "ping" frame, without waking a hibernating room. */
-export const PING = "ping";
-export const PONG = "pong";
-
 /** How long a typing indicator lasts without a refresh from the typist. */
 export const TYPING_TIMEOUT_MS = 6000;
 

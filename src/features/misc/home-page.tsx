@@ -5,7 +5,6 @@ import { Logo } from "@/components/brand/logo";
 import { LanguageMenu, ThemeToggle } from "@/components/layout/auth-layout";
 import { brand } from "@/config/brand";
 import { languageCodes, languages, type LanguageCode } from "@/config/i18n";
-import { useAppConfig } from "@/features/profile/queries";
 import { cn } from "@/lib/cn";
 import { catalogs, useI18n } from "@/lib/i18n";
 import { useDocumentTitle } from "@/lib/use-document-title";
@@ -20,7 +19,6 @@ const features: { icon: LucideIcon; title: MessageKey; body: MessageKey }[] = [
 export function HomePage() {
   const { t } = useI18n();
   useDocumentTitle();
-  const config = useAppConfig();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -46,14 +44,6 @@ export function HomePage() {
               >
                 {t("auth.signIn")}
               </Link>
-              {config.data?.signUpEnabled && (
-                <Link
-                  to="/register"
-                  className="inline-flex h-12 items-center justify-center rounded-xl border border-border bg-surface px-6 font-medium text-text hover:bg-surface-2"
-                >
-                  {t("auth.createAnAccount")}
-                </Link>
-              )}
             </div>
           </div>
           <DemoConversation />

@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 import {
   mediaProblem,
   type ImageType,
@@ -204,6 +202,8 @@ const cleanType: Record<ImageType, ImageType> = {
 async function reencode(bytes: Uint8Array, contentType: ImageType) {
   const format = cleanType[contentType];
   const animated = format === "image/gif" || format === "image/webp";
+  // Loaded on first use, so a missing native build only affects image uploads.
+  const { default: sharp } = await import("sharp");
   // sharp drops all metadata unless asked to keep it; rotate() applies the EXIF orientation.
   let image = sharp(bytes, { animated, limitInputPixels: 50_000_000 }).rotate();
   if (format === "image/webp") image = image.webp({ quality: 85 });

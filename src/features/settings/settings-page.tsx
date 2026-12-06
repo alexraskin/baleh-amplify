@@ -2,7 +2,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 
-import { displayNameSchema, emailSchema, passwordSchema, type Profile } from "@shared/profile.ts";
+import { displayNameSchema, passwordSchema, type Profile } from "@shared/profile.ts";
 import type { NotificationPreferences } from "@shared/push.ts";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -32,7 +32,6 @@ import { setTheme, storedTheme, themes, type Theme } from "@/lib/theme";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
 const profileFormSchema = z.object({ displayName: displayNameSchema });
-const emailFormSchema = z.object({ newEmail: emailSchema });
 const passwordFormSchema = z
   .object({
     currentPassword: z.string().min(1, "Enter your current password."),
@@ -77,12 +76,10 @@ export function SettingsPage() {
             <NotificationsSection userId={profile.data.id} />
             <SettingsSection id="security-heading" title={t("settings.security")}>
               <div className="flex flex-col gap-6">
-                <EmailSection current={profile.data.email} />
                 <PasswordSection />
                 <TwoFactorSection />
               </div>
             </SettingsSection>
-            <DeleteAccountSection />
           </>
         )}
       </div>
@@ -454,67 +451,6 @@ function NotificationPreferencesCard() {
   );
 }
 
-function EmailSection({ current }: { current: string }) {
-  const { t } = useI18n();
-  const { errors, validate } = useFormErrors(emailFormSchema);
-  const [sent, setSent] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSent(false);
-    setFormError(null);
-    const values = validate(Object.fromEntries(new FormData(event.currentTarget)));
-    if (!values) return;
-    if (values.newEmail === current) {
-      setFormError(t("settings.emailSame"));
-      return;
-    }
-
-    setSubmitting(true);
-    const { error } = await authClient.changeEmail({
-      newEmail: values.newEmail,
-      callbackURL: "/verify-email?next=%2Fsettings",
-    });
-    setSubmitting(false);
-    if (error) setFormError(t("settings.emailFailed"));
-    else setSent(true);
-  }
-
-  return (
-    <SubSection
-      id="email-heading"
-      title={t("settings.email")}
-      description={t("settings.emailDescription")}
-    >
-      <Card className="p-5">
-        {sent ? (
-          <FormMessage tone="success">{t("settings.emailSent", { email: current })}</FormMessage>
-        ) : (
-          <form className="flex flex-col gap-5" onSubmit={onSubmit} noValidate>
-            <Input
-              label={t("settings.newEmail")}
-              name="newEmail"
-              type="email"
-              autoComplete="email"
-              dir="ltr"
-              error={errors.newEmail}
-              required
-            />
-            <FormMessage>{formError}</FormMessage>
-            <div className="flex justify-end">
-              <Button type="submit" disabled={submitting}>
-                {submitting ? t("auth.sending") : t("settings.changeEmail")}
-              </Button>
-            </div>
-          </form>
-        )}
-      </Card>
-    </SubSection>
-  );
-}
-
 function PasswordSection() {
   const { t } = useI18n();
   const { errors, validate } = useFormErrors(passwordFormSchema);
@@ -534,7 +470,6 @@ function PasswordSection() {
     const { error } = await authClient.changePassword({
       currentPassword: values.currentPassword,
       newPassword: values.newPassword,
-      revokeOtherSessions: true,
     });
     setSubmitting(false);
     if (error) {
@@ -728,57 +663,3 @@ function TwoFactorSection() {
   );
 }
 
-function DeleteAccountSection() {
-  const { t } = useI18n();
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-    const password = String(new FormData(event.currentTarget).get("password") ?? "");
-    if (!password) {
-      setFormError(t("settings.wrongPassword"));
-      return;
-    }
-
-    setSubmitting(true);
-    const { error } = await authClient.deleteUser({ password });
-    setSubmitting(false);
-    if (error) {
-      setFormError(
-        error.code === "INVALID_PASSWORD"
-          ? t("settings.wrongPassword")
-          : t("settings.deleteAccountFailed"),
-      );
-      return;
-    }
-    // RequireAuth clears the cache and redirects once the session is gone.
-  }
-
-  return (
-    <SettingsSection
-      id="delete-account-heading"
-      title={t("settings.deleteAccount")}
-      description={t("settings.deleteAccountDescription")}
-    >
-      <Card className="p-5">
-        <form className="flex flex-col gap-5" onSubmit={onSubmit} noValidate>
-          <Input
-            label={t("settings.deleteAccountPassword")}
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-          <FormMessage>{formError}</FormMessage>
-          <div className="flex justify-end">
-            <Button type="submit" variant="danger" disabled={submitting}>
-              {submitting ? t("settings.deleting") : t("settings.deleteAccount")}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    </SettingsSection>
-  );
-}

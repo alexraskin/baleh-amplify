@@ -1,8 +1,10 @@
 {
-  "extends": "../tsconfig.worker.json",
+  "extends": "../tsconfig.server.json",
   "compilerOptions": {
     "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.test.tsbuildinfo",
-    "types": ["../worker-configuration.d.ts", "@cloudflare/vitest-plugin/types", "vite/client"]
+    "types": ["node", "vite/client"]
   },
-  "include": ["./**/*.ts", "../worker", "../shared", "../translator"]
+  "include": ["./**/*.ts", "../server", "../shared"],
+  // Still written against the Workers runtime; ported next.
+  "exclude": ["./integration"]
 }

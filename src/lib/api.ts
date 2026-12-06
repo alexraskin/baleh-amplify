@@ -1,3 +1,5 @@
+import { getAccessToken } from "@/lib/auth-client";
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -13,13 +15,15 @@ interface ApiRequestInit extends Omit<RequestInit, "body"> {
   json?: unknown;
 }
 
-/** JSON fetch wrapper for same-origin `/api` calls. Session cookies ride along automatically. */
+/** JSON fetch wrapper for same-origin `/api` calls, carrying the signed-in user's JWT. */
 export async function apiFetch<T>(path: string, { json, headers, ...init }: ApiRequestInit = {}) {
+  const token = await getAccessToken();
   const response = await fetch(`/api${path}`, {
     credentials: "same-origin",
     ...init,
     headers: {
       Accept: "application/json",
+      ...(token && { Authorization: `Bearer ${token}` }),
       ...(json !== undefined && { "Content-Type": "application/json" }),
       ...headers,
     },

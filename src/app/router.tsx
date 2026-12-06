@@ -4,11 +4,7 @@ import { AdminPage } from "@/features/admin/admin-page";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { AuthLayout } from "@/components/layout/auth-layout";
-import { ForgotPasswordPage } from "@/features/auth/forgot-password-page";
 import { LoginPage } from "@/features/auth/login-page";
-import { RegisterPage } from "@/features/auth/register-page";
-import { ResetPasswordPage } from "@/features/auth/reset-password-page";
-import { VerifyEmailPage } from "@/features/auth/verify-email-page";
 import { HomePage } from "@/features/misc/home-page";
 import { NotFoundPage } from "@/features/misc/not-found-page";
 import { PrivacyPage } from "@/features/misc/privacy-page";
@@ -40,13 +36,9 @@ export const router = createBrowserRouter([
             element: <RedirectIfAuthenticated />,
             children: [
               { path: "login", element: <LoginPage /> },
-              { path: "register", element: <RegisterPage /> },
             ],
           },
-          // Reachable signed in or out: the link arrives by email.
-          { path: "forgot-password", element: <ForgotPasswordPage /> },
-          { path: "reset-password", element: <ResetPasswordPage /> },
-          { path: "verify-email", element: <VerifyEmailPage /> },
+          // Reachable signed in or out.
           { path: "privacy", element: <PrivacyPage /> },
           { path: "terms", element: <TermsPage /> },
           { path: "support", element: <SupportPage /> },

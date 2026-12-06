@@ -5,7 +5,7 @@ import { authClient } from "@/lib/auth-client";
 
 /** Session expired or revoked elsewhere: refetch it so RequireAuth sends us to /login. */
 function onError(error: Error) {
-  if (error instanceof ApiError && error.status === 401) authClient.$store.notify("$sessionSignal");
+  if (error instanceof ApiError && error.status === 401) void authClient.refresh();
 }
 
 export const queryClient = new QueryClient({
