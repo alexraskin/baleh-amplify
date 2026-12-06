@@ -4,8 +4,8 @@ import type { LanguageCode } from "./languages.ts";
 import { attachmentInputSchema, uploadTokenSchema, type Attachment } from "./media.ts";
 
 /*
- * Message contracts and the WebSocket protocol, shared by the client and the
- * Worker. The socket carries live events only; D1 is the source of truth and
+ * Message contracts and the live-event protocol, shared by the client and the
+ * server. Live events (AppSync Events) carry changes only; the database is the source of truth and
  * clients recover anything they missed through the history endpoint.
  */
 

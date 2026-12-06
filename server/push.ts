@@ -78,30 +78,30 @@ function enqueue(
 ) {
   if (!vapidKeys(env)) return;
   defer(async () => {
-      const candidates = await load();
-      if (candidates.length === 0) return;
+    const candidates = await load();
+    if (candidates.length === 0) return;
 
-      const column = preferenceFor[kind];
-      const { results } = await env.DB.prepare(
-        `select c.value as "userId" from jsonb_array_elements_text(?::jsonb) as c(value)
+    const column = preferenceFor[kind];
+    const { results } = await env.DB.prepare(
+      `select c.value as "userId" from jsonb_array_elements_text(?::jsonb) as c(value)
          left join "notificationPreference" p on p."userId" = c.value
          where coalesce(p."${column}", 1) = 1
            and exists (select 1 from "pushSubscription" s where s."userId" = c.value)`,
-      )
-        .bind(JSON.stringify(candidates.map((c) => c.userId)))
-        .all<{ userId: string }>();
-      if (results.length === 0) return;
+    )
+      .bind(JSON.stringify(candidates.map((c) => c.userId)))
+      .all<{ userId: string }>();
+    if (results.length === 0) return;
 
-      const active = await activeUserIds(env, roomId);
-      const jobs: PushJob[] = [];
-      for (const { userId } of results) {
-        if (active.has(userId)) continue;
-        if (!(await underPushLimit(env, userId, roomId))) continue;
-        const sourceId = candidates.find((c) => c.userId === userId)!.sourceId;
-        jobs.push({ id: `${kind}:${sourceId}:${userId}`, kind, userId, roomId, actorId, sourceId });
-      }
-      const vapid = vapidKeys(env)!;
-      await Promise.all(jobs.map((job) => deliver(env, vapid, job, 1)));
+    const active = await activeUserIds(env, roomId);
+    const jobs: PushJob[] = [];
+    for (const { userId } of results) {
+      if (active.has(userId)) continue;
+      if (!(await underPushLimit(env, userId, roomId))) continue;
+      const sourceId = candidates.find((c) => c.userId === userId)!.sourceId;
+      jobs.push({ id: `${kind}:${sourceId}:${userId}`, kind, userId, roomId, actorId, sourceId });
+    }
+    const vapid = vapidKeys(env)!;
+    await Promise.all(jobs.map((job) => deliver(env, vapid, job, 1)));
   }, `Push (${kind})`);
 }
 
@@ -422,4 +422,3 @@ async function deliver(
   );
   return delays.length > 0 ? Math.max(...delays) : null;
 }
-

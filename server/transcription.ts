@@ -1,9 +1,9 @@
 import {
   GetTranscriptionJobCommand,
-  LanguageCode as TranscribeLanguage,
   StartTranscriptionJobCommand,
   TranscribeClient,
 } from "@aws-sdk/client-transcribe";
+import type { LanguageCode as TranscribeLanguage } from "@aws-sdk/client-transcribe";
 
 import { isLanguageCode, type LanguageCode } from "../shared/languages.ts";
 import { messageTextSchema } from "../shared/messages.ts";
@@ -82,7 +82,9 @@ async function collect(env: Env, messageId: string, roomId: string) {
   const transcript = (await (await fetch(job.Transcript!.TranscriptFileUri!)).json()) as {
     results?: { transcripts?: { transcript?: string }[] };
   };
-  const text = messageTextSchema.safeParse(transcript.results?.transcripts?.[0]?.transcript?.trim());
+  const text = messageTextSchema.safeParse(
+    transcript.results?.transcripts?.[0]?.transcript?.trim(),
+  );
   const language = fromTranscribe.get(job.LanguageCode ?? "");
   if (!text.success || !language || !isLanguageCode(language)) return fail(env, messageId, roomId);
 

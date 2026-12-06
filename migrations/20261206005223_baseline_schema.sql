@@ -1,6 +1,6 @@
--- Baseline: the D1 schema (legacy/d1-migrations 0002-0020) ported to Postgres.
+-- Baseline schema.
 --
--- Conventions kept from D1 so route SQL ports unchanged: singular table names, camelCase
+-- Conventions: singular table names, camelCase
 -- columns, text ids, timestamps as fixed-width ISO 8601 UTC text (cursors compare them as
 -- strings), booleans as 0/1 integers.
 --

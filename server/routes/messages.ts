@@ -216,7 +216,7 @@ export async function searchMessages(request: Request, env: Env, auth: Auth, roo
   if (!query.success) throw new HttpError(400, query.error.issues[0]?.message ?? "Invalid query");
   const { q, before } = query.data;
 
-  // From D1, not the session: the cookie cache can lag a language switch.
+  // From the database, not the token: a language switch must apply at once.
   const viewer = await env.DB.prepare(`select "preferredLanguage" from "user" where "id" = ?`)
     .bind(user.id)
     .first<{ preferredLanguage: string }>();
@@ -325,7 +325,7 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
     return json(await toMessage(env, retry));
   }
 
-  // Uploads go to R2 under server-chosen keys; verify their actual bytes before using them.
+  // Uploads go to S3 under server-chosen keys; verify their actual bytes before using them.
   const claim = voice
     ? await readClaim(env, voice.token, "voice")
     : attachment && (await readClaim(env, attachment.token, "attachment"));
@@ -481,11 +481,16 @@ export async function deleteMessage(
     env.DB.prepare(`delete from "messageTranscription" where "messageId" = ?`).bind(messageId),
     env.DB.prepare(`delete from "messageReaction" where "messageId" = ?`).bind(messageId),
   ]);
-  // D1 doesn't reach R2. Keys are attachments/{roomId}/{messageId}/{attachmentId}.
+  // Database cascades don't reach S3. Keys are attachments/{roomId}/{messageId}/{attachmentId}.
   await deletePrefix(env, `attachments/${roomId}/${messageId}/`);
   await deletePrefix(env, `voice/${roomId}/${messageId}/`);
   await deletePrefix(env, `uploads/voice/${roomId}/${messageId}/`);
-  broadcastToRoom(env, roomId, { type: "message-deleted", messageId, deletedAt, deletedBy: user.id });
+  broadcastToRoom(env, roomId, {
+    type: "message-deleted",
+    messageId,
+    deletedAt,
+    deletedBy: user.id,
+  });
   return new Response(null, { status: 204 });
 }
 
@@ -530,4 +535,3 @@ export async function setReaction(
   }
   return new Response(null, { status: 204 });
 }
-

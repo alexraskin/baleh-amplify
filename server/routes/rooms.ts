@@ -158,7 +158,7 @@ export async function deleteRoom(request: Request, env: Env, auth: Auth, roomId:
   const members = await memberIds(env.DB, roomId);
   await env.DB.prepare(`delete from "room" where "id" = ?`).bind(roomId).run();
   notifyUsers(env, members, { type: "room-changed", roomId });
-  // D1 cascades don't reach R2.
+  // Database cascades don't reach S3.
   await deleteRoomMedia(env, roomId);
   return new Response(null, { status: 204 });
 }

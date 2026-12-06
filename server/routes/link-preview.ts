@@ -44,13 +44,20 @@ export function isPrivateAddress(address: string): boolean {
     const v6 = address.toLowerCase();
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
     if (mapped) return isPrivateAddress(mapped[1]!);
-    return v6 === "::" || v6 === "::1" || /^(fc|fd|fe[89ab]|ff)/.test(v6) || v6.startsWith("64:ff9b:");
+    return (
+      v6 === "::" || v6 === "::1" || /^(fc|fd|fe[89ab]|ff)/.test(v6) || v6.startsWith("64:ff9b:")
+    );
   }
   const [a = 0, b = 0] = address.split(".").map(Number);
   return (
-    a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) ||
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 100 && b >= 64 && b < 128) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b < 32) ||
+    (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19))
   );
 }
@@ -197,7 +204,9 @@ export async function getLinkPreview(
       const response = await fetchPage(new URL(href), env);
       if (response?.ok && response.body) {
         if (response.headers.get("Content-Type")?.includes("text/html")) {
-          const found = await extractPreview(await readCapped(response.body as ReadableStream<Uint8Array>));
+          const found = await extractPreview(
+            await readCapped(response.body as ReadableStream<Uint8Array>),
+          );
           if (found) preview = { url: href, ...found };
         } else {
           await response.body.cancel();

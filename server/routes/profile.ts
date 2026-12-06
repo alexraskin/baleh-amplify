@@ -10,11 +10,7 @@ import {
 import type { Auth } from "../session.ts";
 import { HttpError, json, parseJson } from "../http.ts";
 import { notifyProfileChanged, notifyUsers } from "../rooms.ts";
-import {
-  assertSameOrigin,
-  assertWithinRateLimit,
-  requireUser,
-} from "../session.ts";
+import { assertSameOrigin, assertWithinRateLimit, requireUser } from "../session.ts";
 import { backfillTranslations } from "../translation.ts";
 
 interface UserRow {

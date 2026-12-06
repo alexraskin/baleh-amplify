@@ -12,11 +12,7 @@ import {
   type UploadClaim,
 } from "../media.ts";
 import { notifyMembers, notifyProfileChanged, requireMembership, requireOwner } from "../rooms.ts";
-import {
-  assertSameOrigin,
-  assertWithinRateLimit,
-  requireUser,
-} from "../session.ts";
+import { assertSameOrigin, assertWithinRateLimit, requireUser } from "../session.ts";
 
 /*
  * Upload and download routes for avatars and chat attachments. Attachments are

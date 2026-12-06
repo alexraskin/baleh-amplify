@@ -14,7 +14,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /*
  * The private media bucket (the `s3` integration's BUCKET_NAME/BUCKET_REGION), behind the few
- * R2-style calls the media code uses. Without a bucket (local dev, tests) objects live in
+ * few calls the media code uses. Without a bucket (local dev, tests) objects live in
  * memory, and uploads go through /api/uploads instead of a presigned URL.
  */
 

@@ -195,7 +195,7 @@ export const es: Catalog = {
     "Solo los miembros de una sala pueden ver sus mensajes e imágenes. Nada es público, y no vendemos ni compartimos tus datos.",
   "privacy.translationLabel": "Traducción:",
   "privacy.translationBody":
-    "Los mensajes los traduce un modelo de IA en Cloudflare, donde también se alojan la app y sus datos.",
+    "Los mensajes los traduce un modelo de IA en Amazon Bedrock, de AWS, donde también se alojan la app y sus datos.",
   "privacy.cookiesLabel": "Cookies:",
   "privacy.cookiesBody":
     "una cookie de sesión para mantenerte conectado. Sin anuncios ni rastreadores.",

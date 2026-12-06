@@ -195,7 +195,7 @@ export const en = {
     "only members of a room can read its messages and images. Nothing is public, and we don't sell or share your data.",
   "privacy.translationLabel": "Translation:",
   "privacy.translationBody":
-    "messages are translated by an AI model running on Cloudflare, which also hosts the app and its data.",
+    "messages are translated by an AI model on Amazon Bedrock, part of AWS, which also hosts the app and its data.",
   "privacy.cookiesLabel": "Cookies:",
   "privacy.cookiesBody": "one session cookie to keep you signed in. No ads, no trackers.",
   "privacy.deletingLabel": "Deleting:",

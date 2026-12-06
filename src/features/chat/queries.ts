@@ -22,7 +22,7 @@ import { apiFetch } from "@/lib/api";
 /*
  * Message history lives in one infinite query per room. Page 0 is the newest
  * page and later pages go back in time. Live and recovered messages are merged
- * into page 0, so the cache always mirrors D1 without refetching everything.
+ * into page 0, so the cache always mirrors the server without refetching everything.
  */
 
 export type MessagesData = InfiniteData<MessagePage, string | undefined>;
@@ -223,7 +223,7 @@ export function setReaction(
 /**
  * Reloads the loaded history. Called whenever the socket (re)connects, since
  * events sent while disconnected are never replayed: new messages, finished
- * translations and deletions are only in D1. TanStack refetches each loaded page
+ * translations and deletions are only on the server. TanStack refetches each loaded page
  * in turn from the newest, so there are no gaps however much was missed.
  */
 export function catchUp(queryClient: QueryClient, roomId: string) {

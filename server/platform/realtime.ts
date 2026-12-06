@@ -71,7 +71,10 @@ export const REALTIME_TOKEN_TTL_SECONDS = 60 * 60;
 export async function realtimeToken(env: Env, userId: string) {
   const payload = base64url(
     encoder.encode(
-      JSON.stringify({ sub: userId, exp: Math.floor(Date.now() / 1000) + REALTIME_TOKEN_TTL_SECONDS }),
+      JSON.stringify({
+        sub: userId,
+        exp: Math.floor(Date.now() / 1000) + REALTIME_TOKEN_TTL_SECONDS,
+      }),
     ),
   );
   const key = await crypto.subtle.importKey(

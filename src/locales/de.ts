@@ -198,7 +198,7 @@ export const de: Catalog = {
     "Nur Mitglieder eines Raums können seine Nachrichten und Bilder sehen. Nichts ist öffentlich, und wir verkaufen oder teilen deine Daten nicht.",
   "privacy.translationLabel": "Übersetzung:",
   "privacy.translationBody":
-    "Nachrichten werden von einem KI-Modell bei Cloudflare übersetzt, wo auch die App und ihre Daten gehostet werden.",
+    "Nachrichten werden von einem KI-Modell auf Amazon Bedrock bei AWS übersetzt, wo auch die App und ihre Daten gehostet werden.",
   "privacy.cookiesLabel": "Cookies:",
   "privacy.cookiesBody":
     "ein Sitzungscookie, damit du angemeldet bleibst. Keine Werbung, keine Tracker.",

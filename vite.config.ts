@@ -17,7 +17,9 @@ function contentSecurityPolicy(): Plugin {
     "'self'",
     origin(process.env.AMPLIFY_BACKEND_URL),
     origin(process.env.VITE_MEDIA_ORIGIN),
-    process.env.VITE_REALTIME_URL ? new URL(process.env.VITE_REALTIME_URL).origin.replace(/^https/, "wss") : "",
+    process.env.VITE_REALTIME_URL
+      ? new URL(process.env.VITE_REALTIME_URL).origin.replace(/^https/, "wss")
+      : "",
   ].filter(Boolean);
   const policy = [
     "default-src 'self'",
@@ -35,7 +37,9 @@ function contentSecurityPolicy(): Plugin {
     name: "baleh-csp",
     transformIndexHtml: (html, context) =>
       // The dev server injects inline scripts (React refresh); only the build is locked down.
-      context.server ? html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, "") : html.replace("%BALEH_CSP%", policy),
+      context.server
+        ? html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, "")
+        : html.replace("%BALEH_CSP%", policy),
   };
 }
 

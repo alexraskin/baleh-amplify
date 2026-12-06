@@ -200,7 +200,7 @@ export const tr: Catalog = {
     "Bir odanın mesajlarını ve görsellerini yalnızca o odanın üyeleri görebilir. Hiçbir şey herkese açık değildir; verilerini satmayız ya da paylaşmayız.",
   "privacy.translationLabel": "Çeviri:",
   "privacy.translationBody":
-    "Mesajlar, uygulamanın ve verilerinin de barındırıldığı Cloudflare'de bir yapay zekâ modeliyle çevrilir.",
+    "Mesajlar, uygulamanın ve verilerinin de barındırıldığı AWS'de, Amazon Bedrock üzerindeki bir yapay zekâ modeliyle çevrilir.",
   "privacy.cookiesLabel": "Çerezler:",
   "privacy.cookiesBody": "oturumunu açık tutmak için bir oturum çerezi. Reklam yok, izleyici yok.",
   "privacy.deletingLabel": "Silme:",

@@ -1,6 +1,6 @@
 /**
  * Product branding. Everything user-facing that names the product reads from
- * here so a rename touches one file (plus `index.html` and `wrangler.jsonc`).
+ * here so a rename touches one file (plus `index.html` and `amplify.jsonc`).
  */
 export const brand = {
   name: "Baleh",

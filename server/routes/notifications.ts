@@ -12,7 +12,7 @@ import { notifyUsers } from "../rooms.ts";
 import { assertSameOrigin, assertWithinRateLimit, requireUser } from "../session.ts";
 
 /*
- * In-app notifications, stored in D1. Every query is scoped to the session's
+ * In-app notifications, stored in the database. Every query is scoped to the session's
  * user id, so nobody can read or mark someone else's.
  */
 

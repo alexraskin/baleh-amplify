@@ -165,7 +165,8 @@ export const authClient = {
   /** Re-read the session (e.g. after an API 401). */
   refresh,
   signIn: {
-    email: (params: { email: string; password: string }) => call(backendAuth().signIn.email(params)),
+    email: (params: { email: string; password: string }) =>
+      call(backendAuth().signIn.email(params)),
   },
   async signOut() {
     cachedToken = null;

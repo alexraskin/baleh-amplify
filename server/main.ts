@@ -27,6 +27,4 @@ const env: Env = {
 };
 
 const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: (request) => handleRequest(request, env), port, hostname: process.env.HOST }, () => {
-  console.log(`API listening on ${process.env.HOST ?? "localhost"}:${port}`);
-});
+serve({ fetch: (request) => handleRequest(request, env), port, hostname: process.env.HOST });

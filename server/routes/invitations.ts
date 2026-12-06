@@ -29,10 +29,10 @@ type SessionUser = Awaited<ReturnType<typeof requireUser>>;
 function notifyInvitationChanged(env: Env, roomId: string, email: string) {
   notifyMembers(env, roomId, { type: "room-changed", roomId });
   defer(async () => {
-      const invitee = await env.DB.prepare(`select "id" from "user" where "email" = ?`)
-        .bind(email)
-        .first<{ id: string }>();
-      if (invitee) notifyUsers(env, [invitee.id], { type: "invitations-changed" });
+    const invitee = await env.DB.prepare(`select "id" from "user" where "email" = ?`)
+      .bind(email)
+      .first<{ id: string }>();
+    if (invitee) notifyUsers(env, [invitee.id], { type: "invitations-changed" });
   }, "Invitation notification");
 }
 

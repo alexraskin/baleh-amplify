@@ -2,13 +2,13 @@
   "name": "baleh",
   "env": {
     "production": {},
-    "preview": {}
+    "preview": {},
   },
   "deploy": {
     "install": "npm ci",
     // The adapter runs `npm run build` (SPA into dist/, server bundle into dist-server/) first.
     "build": "npx adapter-nodejs build --entrypoint dist-server/server.mjs --route /api --static-dir dist",
-    "output_directory": ".amplify"
+    "output_directory": ".amplify",
   },
   "spa_fallback": "/index.html",
   "backend": {
@@ -20,11 +20,11 @@
         // `aws amplifygen3 backend user create --email-verified`), never by sign-up.
         "disableSignUp": true,
         "minPasswordLength": 8,
-        "maxPasswordLength": 128
+        "maxPasswordLength": 128,
       },
       "plugins": {
-        "twoFactor": { "enabled": true }
-      }
-    }
-  }
+        "twoFactor": { "enabled": true },
+      },
+    },
+  },
 }

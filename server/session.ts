@@ -75,14 +75,24 @@ async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
      returning "displayName", "preferredLanguage", "avatarUrl", "name"`,
   )
     .bind(claims.sub, name, email)
-    .first<{ displayName: string; preferredLanguage: string; avatarUrl: string | null; name: string }>();
+    .first<{
+      displayName: string;
+      preferredLanguage: string;
+      avatarUrl: string | null;
+      name: string;
+    }>();
   const profile =
     row ??
     (await env.DB.prepare(
       `select "displayName", "preferredLanguage", "avatarUrl", "name" from "user" where "id" = ?`,
     )
       .bind(claims.sub)
-      .first<{ displayName: string; preferredLanguage: string; avatarUrl: string | null; name: string }>());
+      .first<{
+        displayName: string;
+        preferredLanguage: string;
+        avatarUrl: string | null;
+        name: string;
+      }>());
   if (!profile) throw new HttpError(401, "Not signed in");
   return {
     id: claims.sub,

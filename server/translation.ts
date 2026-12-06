@@ -133,8 +133,12 @@ export async function translateMessage(env: Env, messageId: string) {
   if (!original || original.deletedAt || !isLanguageCode(original.originalLanguage)) return;
   const source = original.originalLanguage;
   const originalText =
-    (await readText(env.MESSAGE_KEY, original.sealedText, original.originalText, messageAad(messageId))) ??
-    "";
+    (await readText(
+      env.MESSAGE_KEY,
+      original.sealedText,
+      original.originalText,
+      messageAad(messageId),
+    )) ?? "";
 
   await Promise.all(
     claimed
@@ -155,7 +159,14 @@ export async function translateMessage(env: Env, messageId: string) {
                -- The message may have been deleted while the model was working.
                and exists (select 1 from "message" where "id" = ?5 and "deletedAt" is null)`,
           )
-            .bind(sealed, provider.provider, provider.model, new Date().toISOString(), messageId, target)
+            .bind(
+              sealed,
+              provider.provider,
+              provider.model,
+              new Date().toISOString(),
+              messageId,
+              target,
+            )
             .run();
           if (saved.meta.changes > 0) {
             notify(env, original.roomId, messageId, { language: target, status: "done", text });

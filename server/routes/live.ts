@@ -43,4 +43,3 @@ export async function postRoomEvent(request: Request, env: Env, auth: Auth, room
   const online = await reportPresence(env, roomId, user, event);
   return json({ online });
 }
-

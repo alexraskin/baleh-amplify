@@ -34,9 +34,7 @@ export const router = createBrowserRouter([
         children: [
           {
             element: <RedirectIfAuthenticated />,
-            children: [
-              { path: "login", element: <LoginPage /> },
-            ],
+            children: [{ path: "login", element: <LoginPage /> }],
           },
           // Reachable signed in or out.
           { path: "privacy", element: <PrivacyPage /> },
