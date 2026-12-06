@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { deliveryStatus, messageCursor } from "../shared/messages.ts";
-import { signedInUser } from "./client.ts";
+import { deliveryStatus, messageCursor } from "../../shared/messages.ts";
+import { signedInUser, roomFeed } from "./harness.ts";
 
 type User = Awaited<ReturnType<typeof signedInUser>>;
 
@@ -169,8 +169,7 @@ describe("message info", () => {
 describe("acknowledging", () => {
   it("tells the sender live over the socket", async () => {
     const { alex, maman, roomId } = await familyRoom();
-    const socket = (await alex.client.connect(roomId)).socket!;
-    await socket.next("ready");
+    const socket = roomFeed(alex.id, roomId);
     const message = (await alex.client.sendMessage(roomId, "Hi")).data;
 
     await ack(maman, roomId, { read: message.id });
@@ -180,7 +179,6 @@ describe("acknowledging", () => {
       deliveredThrough: messageCursor(message),
       readThrough: messageCursor(message),
     });
-    socket.close();
   });
 
   it("only works for members, with messages from that room", async () => {

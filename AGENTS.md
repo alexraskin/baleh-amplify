@@ -18,6 +18,11 @@ It runs in its own AWS account, `baleh` (509144673443), a member of the organiza
 
 - `mise install` once (pins Node, the AWS CLI with `aws amplifygen3`, Terraform tools); then `npm ci`.
 - `mise run check` (typecheck + oxlint + oxfmt check) and `mise run test` must pass.
+- `mise run test:integration`: the API in-process against the running local stack (`mise run dev`),
+  in its own `baleh_test` schema rebuilt from `migrations/` each run; your local data is untouched.
+  Test accounts go through the local auth admin API (`test/integration/local-backend.ts`); JWTs
+  are minted by the harness, AppSync is a fake that records every publish
+  (`test/integration/harness.ts`).
 - `mise run format` to fix formatting.
 - `mise run dev`: `aws amplifygen3 local run`, i.e. the local backend in Docker (Postgres, auth,
   Mailpit) plus `npm run dev` (API server on :8787, Vite on :3000 proxying `/api`).

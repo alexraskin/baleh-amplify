@@ -1,9 +1,8 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { MESSAGE_MAX_LENGTH } from "../shared/messages.ts";
-import { DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT } from "../worker/session.ts";
+import { MESSAGE_MAX_LENGTH } from "../../shared/messages.ts";
+import { DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT } from "../../server/session.ts";
 
-import { signedInUser, TestClient } from "./client.ts";
+import { signedInUser, TestClient, env } from "./harness.ts";
 
 /** An owner and a member sharing a room. */
 async function sharedRoom() {

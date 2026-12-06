@@ -1,21 +1,33 @@
-import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PushJob } from "../worker/push.ts";
-import { renderPush, retryAfterSeconds } from "../worker/push.ts";
-import worker from "../worker/index.ts";
-import { queuedPushes, signedInUser, type TestClient } from "./client.ts";
+import type { Env } from "../../server/platform/env.ts";
+import { renderPush, retryAfterSeconds } from "../../server/push.ts";
+import { env, roomWith, signedInUser, TestClient } from "./harness.ts";
+
+/*
+ * Pushes go out while the request that caused them finishes (no queue): one encrypted POST
+ * per recipient browser, straight to its push service. A push that fails is dropped.
+ */
 
 const toBase64Url = (bytes: ArrayBuffer | Uint8Array) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
+  Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64url");
 
+/** VAPID keys in the format scripts/generate-vapid-keys.ts prints. */
+const vapid = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+  "sign",
+  "verify",
+]);
+const pushEnv: Partial<Env> = {
+  VAPID_PUBLIC_KEY: toBase64Url(await crypto.subtle.exportKey("raw", vapid.publicKey)),
+  VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey("jwk", vapid.privateKey)).d,
+  VAPID_SUBJECT: "mailto:push@baleh-test.invalid",
+};
+
+const PUSH_HOST = "fcm.googleapis.com";
 let endpointCounter = 0;
 
 /** A subscription like PushSubscription.toJSON() gives, with real keys. */
-async function browserSubscription(host = "fcm.googleapis.com") {
+async function browserSubscription(host = PUSH_HOST) {
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
   ]);
@@ -23,9 +35,7 @@ async function browserSubscription(host = "fcm.googleapis.com") {
   return {
     endpoint: `https://${host}/fcm/send/device-${Date.now()}-${endpointCounter}`,
     keys: {
-      p256dh: toBase64Url(
-        (await crypto.subtle.exportKey("raw", (keys as CryptoKeyPair).publicKey)) as ArrayBuffer,
-      ),
+      p256dh: toBase64Url(await crypto.subtle.exportKey("raw", keys.publicKey)),
       auth: toBase64Url(crypto.getRandomValues(new Uint8Array(16))),
     },
   };
@@ -38,7 +48,7 @@ async function subscribe(client: TestClient) {
     body: subscription,
   });
   expect(response.status).toBe(204);
-  return subscription;
+  return subscription.endpoint;
 }
 
 const subscriptionCount = async (userId: string) =>
@@ -48,129 +58,104 @@ const subscriptionCount = async (userId: string) =>
       .first<{ n: number }>()
   )?.n;
 
+const user = (name: string) => signedInUser(name, pushEnv);
+
 /** Owner and member share a room; both have a browser subscribed. */
 async function sharedRoom() {
-  const owner = await signedInUser("Owner");
-  const member = await signedInUser("Member");
-  const roomId = (
-    await owner.client.request("/api/rooms", { method: "POST", body: { name: "Family Chat" } })
-  ).data.id as string;
-  await owner.client.request(`/api/rooms/${roomId}/invitations`, {
-    method: "POST",
-    body: { email: member.email },
-  });
-  const [invitation] = (await member.client.request("/api/invitations")).data.invitations;
-  await member.client.request(`/api/invitations/${invitation.id}/accept`, { method: "POST" });
-  await subscribe(owner.client);
-  await subscribe(member.client);
-  return { owner, member, roomId };
+  const owner = await user("Owner");
+  const member = await user("Member");
+  const roomId = await roomWith(owner, [member], "Family Chat");
+  const ownerEndpoint = await subscribe(owner.client);
+  const memberEndpoint = await subscribe(member.client);
+  return { owner, member, roomId, ownerEndpoint, memberEndpoint };
 }
 
-/** Jobs are queued after the response; poll for them. */
-async function pushesTo(userId: string, after: number, count = 1) {
-  for (let i = 0; i < 100; i++) {
-    const jobs = queuedPushes.slice(after).filter((job) => job.userId === userId);
-    if (jobs.length >= count) return jobs;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`No push to ${userId}`);
-}
+/** Stands in for every push service: records each request and answers with `respond`. */
+let respond: () => Response | Promise<Response>;
+const pushed: { url: string; init: RequestInit }[] = [];
+const to = (endpoint: string) => pushed.filter((request) => request.url === endpoint);
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
-
-/** Delivers jobs like Cloudflare Queues would, recording ack/retry per message. */
-async function deliver(bodies: unknown[], queue = "baleh-push-notifications", attempts = 1) {
-  const outcomes: ({ ack: true } | { retry: QueueRetryOptions | undefined })[] = [];
-  const messages = bodies.map((body, index) => ({
-    id: `msg-${index}`,
-    body,
-    attempts,
-    timestamp: new Date(),
-    ack: () => (outcomes[index] = { ack: true }),
-    retry: (options?: QueueRetryOptions) => (outcomes[index] = { retry: options }),
-  }));
-  await worker.queue({ queue, messages } as unknown as MessageBatch<unknown>, env);
-  return outcomes;
-}
-
-/** Stands in for every push service: records requests and answers with `status`. */
-function mockPushServices(
-  respond: (url: string) => Response = () => new Response(null, { status: 201 }),
-) {
-  const requests: { url: string; init: RequestInit }[] = [];
+beforeEach(() => {
+  respond = () => new Response(null, { status: 201 });
+  pushed.length = 0;
+  const realFetch = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
-    requests.push({ url, init: init ?? {} });
-    return respond(url);
+    if (new URL(url).host !== PUSH_HOST) return realFetch(input, init);
+    pushed.push({ url, init: init ?? {} });
+    return respond();
   });
-  return requests;
-}
+});
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("push subscriptions", () => {
   it("registers, updates and removes a browser subscription", async () => {
-    const user = await signedInUser("Pusher");
-    const first = await subscribe(user.client);
-    expect(await subscriptionCount(user.id)).toBe(1);
+    const pusher = await user("Pusher");
+    const first = await browserSubscription();
+    const post = (body: unknown) =>
+      pusher.client.request("/api/push/subscriptions", { method: "POST", body });
+    await post(first);
+    expect(await subscriptionCount(pusher.id)).toBe(1);
 
     // Registering again is an update, not a second row.
-    await user.client.request("/api/push/subscriptions", { method: "POST", body: first });
-    expect(await subscriptionCount(user.id)).toBe(1);
+    await post(first);
+    expect(await subscriptionCount(pusher.id)).toBe(1);
 
     // The browser replaced its subscription (pushsubscriptionchange).
     const replacement = await browserSubscription();
-    await user.client.request("/api/push/subscriptions", {
-      method: "POST",
-      body: { ...replacement, oldEndpoint: first.endpoint },
-    });
+    await post({ ...replacement, oldEndpoint: first.endpoint });
     const rows = await env.DB.prepare(
       `select "endpoint" from "pushSubscription" where "userId" = ?`,
     )
-      .bind(user.id)
+      .bind(pusher.id)
       .all<{ endpoint: string }>();
     expect(rows.results.map((row) => row.endpoint)).toEqual([replacement.endpoint]);
 
-    const removed = await user.client.request("/api/push/subscriptions", {
+    const removed = await pusher.client.request("/api/push/subscriptions", {
       method: "DELETE",
       body: { endpoint: replacement.endpoint },
     });
     expect(removed.status).toBe(204);
-    expect(await subscriptionCount(user.id)).toBe(0);
+    expect(await subscriptionCount(pusher.id)).toBe(0);
   });
 
   it("supports several devices per user", async () => {
-    const user = await signedInUser("Two Phones");
-    await subscribe(user.client);
-    await subscribe(user.client);
-    expect(await subscriptionCount(user.id)).toBe(2);
+    const phones = await user("Two Phones");
+    await subscribe(phones.client);
+    await subscribe(phones.client);
+    expect(await subscriptionCount(phones.id)).toBe(2);
   });
 
   it("refuses signed-out, cross-site, non-push-service and malformed subscriptions", async () => {
-    const user = await signedInUser("Careful");
+    const careful = await user("Careful");
     const valid = await browserSubscription();
-    const post = (body: unknown, client = user.client, headers = {}) =>
+    const post = (body: unknown, client = careful.client, headers = {}) =>
       client.request("/api/push/subscriptions", { method: "POST", body, headers });
 
-    const { TestClient } = await import("./client.ts");
     expect((await post(valid, new TestClient())).status).toBe(401);
-    expect((await post(valid, user.client, { Origin: "https://evil.example" })).status).toBe(403);
+    expect((await post(valid, careful.client, { Origin: "https://evil.example" })).status).toBe(
+      403,
+    );
     expect((await post({ ...valid, endpoint: "https://evil.example/hook" })).status).toBe(400);
     expect((await post({ ...valid, endpoint: "http://fcm.googleapis.com/x" })).status).toBe(400);
     expect((await post({ ...valid, keys: { ...valid.keys, p256dh: "A".repeat(87) } })).status).toBe(
       400,
     );
     expect((await post({ ...valid, keys: { ...valid.keys, auth: "short" } })).status).toBe(400);
-    expect(await subscriptionCount(user.id)).toBe(0);
+    expect(await subscriptionCount(careful.id)).toBe(0);
   });
 
   it("never lets one user remove another's subscription", async () => {
-    const owner = await signedInUser("Owner");
-    const other = await signedInUser("Other");
-    const subscription = await subscribe(owner.client);
+    const owner = await user("Owner");
+    const other = await user("Other");
+    const endpoint = await subscribe(owner.client);
     const response = await other.client.request("/api/push/subscriptions", {
       method: "DELETE",
-      body: { endpoint: subscription.endpoint },
+      body: { endpoint },
     });
     expect(response.status).toBe(204); // same answer either way
     expect(await subscriptionCount(owner.id)).toBe(1);
@@ -179,202 +164,165 @@ describe("push subscriptions", () => {
 
 describe("notification preferences", () => {
   it("defaults to everything on and saves changes per user", async () => {
-    const user = await signedInUser("Prefs");
+    const prefs = await user("Prefs");
     const path = "/api/me/notification-preferences";
-    expect((await user.client.request(path)).data).toEqual({
+    expect((await prefs.client.request(path)).data).toEqual({
       messages: true,
       invitations: true,
       roomActivity: true,
     });
     const update = { messages: false, invitations: true, roomActivity: false };
-    expect((await user.client.request(path, { method: "PUT", body: update })).status).toBe(200);
-    expect((await user.client.request(path)).data).toEqual(update);
+    expect((await prefs.client.request(path, { method: "PUT", body: update })).status).toBe(200);
+    expect((await prefs.client.request(path)).data).toEqual(update);
 
-    const other = await signedInUser("Other Prefs");
+    const other = await user("Other Prefs");
     expect((await other.client.request(path)).data.messages).toBe(true);
     expect(
-      (await user.client.request(path, { method: "PUT", body: { messages: "yes" } })).status,
+      (await prefs.client.request(path, { method: "PUT", body: { messages: "yes" } })).status,
     ).toBe(400);
   });
 });
 
 describe("push on new messages", () => {
-  it("queues one push for each other member, never the sender", async () => {
-    const { owner, member, roomId } = await sharedRoom();
-    const before = queuedPushes.length;
-    const sent = await owner.client.sendMessage(roomId, "Dinner at eight");
+  it("sends an encrypted, VAPID-signed push to each other member's browsers, never the sender's", async () => {
+    const { owner, member, roomId, ownerEndpoint, memberEndpoint } = await sharedRoom();
+    const secondDevice = await subscribe(member.client);
+    const sent = await owner.client.sendMessage(roomId, "Private words");
     expect(sent.status).toBe(201);
 
-    const [job] = await pushesTo(member.id, before);
-    expect(job).toMatchObject({
-      kind: "message",
-      userId: member.id,
-      roomId,
-      actorId: owner.id,
-      sourceId: sent.data.id,
-      id: `message:${sent.data.id}:${member.id}`,
-    });
-    await settle();
-    expect(queuedPushes.slice(before).filter((j) => j.userId === owner.id)).toEqual([]);
+    expect(to(memberEndpoint)).toHaveLength(1);
+    expect(to(secondDevice)).toHaveLength(1);
+    expect(to(ownerEndpoint)).toEqual([]);
+
+    const { init } = to(memberEndpoint)[0]!;
+    const headers = new Headers(init.headers);
+    expect(init.method?.toUpperCase()).toBe("POST");
+    expect(headers.get("content-encoding")).toBe("aes128gcm");
+    expect(headers.get("authorization")).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
+    expect(headers.get("urgency")).toBe("high");
+    expect(headers.get("topic")).toMatch(/^[0-9a-f]{32}$/);
+    // The body is ciphertext: the message text never appears in it.
+    const body = Buffer.from(init.body as Uint8Array).toString("latin1");
+    expect(body).not.toContain("Private words");
+    expect(body).not.toContain(member.email);
+
+    const delivered = await env.DB.prepare(`select "id" from "pushDelivery" where "id" like ?`)
+      .bind(`message:${sent.data.id}:${member.id}:%`)
+      .all();
+    expect(delivered.results).toHaveLength(2);
   });
 
   it("skips members who turned message notifications off or have no browser subscribed", async () => {
-    const { owner, member, roomId } = await sharedRoom();
-    await member.client.request("/api/me/notification-preferences", {
+    const owner = await user("Owner");
+    const quiet = await user("Quiet");
+    const unsubscribed = await user("No Browser");
+    const roomId = await roomWith(owner, [quiet, unsubscribed]);
+    const quietEndpoint = await subscribe(quiet.client);
+    await quiet.client.request("/api/me/notification-preferences", {
       method: "PUT",
       body: { messages: false, invitations: true, roomActivity: true },
     });
-    const before = queuedPushes.length;
     await owner.client.sendMessage(roomId, "Anyone?");
-    await settle();
-    expect(queuedPushes.slice(before)).toEqual([]);
+    expect(to(quietEndpoint)).toEqual([]);
+    expect(pushed).toEqual([]);
   });
 
   it("doesn't push to someone watching the room, but does once the tab is hidden", async () => {
-    const { owner, member, roomId } = await sharedRoom();
-    const { socket } = await member.client.connect(roomId);
-    await socket!.next("ready");
-
-    let before = queuedPushes.length;
+    const { owner, member, roomId, memberEndpoint } = await sharedRoom();
+    expect(
+      (await member.client.roomEvent(roomId, { type: "visibility", visible: true })).status,
+    ).toBe(200);
     await owner.client.sendMessage(roomId, "You're here");
-    await socket!.messageWithText("You're here");
-    await settle();
-    expect(queuedPushes.slice(before)).toEqual([]);
+    expect(to(memberEndpoint)).toEqual([]);
 
-    socket!.send({ type: "visibility", visible: false });
-    // The socket is ordered: once a later event comes back, the visibility frame was handled.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    before = queuedPushes.length;
+    await member.client.roomEvent(roomId, { type: "visibility", visible: false });
     await owner.client.sendMessage(roomId, "You stepped away");
-    await pushesTo(member.id, before);
-    socket!.close();
+    expect(to(memberEndpoint)).toHaveLength(1);
+
+    // Leaving the room counts as not watching it, too.
+    await member.client.roomEvent(roomId, { type: "visibility", visible: true });
+    await member.client.roomEvent(roomId, { type: "leave" });
+    await owner.client.sendMessage(roomId, "Gone already?");
+    expect(to(memberEndpoint)).toHaveLength(2);
+  });
+
+  it("caps pushes per recipient per room", async () => {
+    const { owner, roomId, memberEndpoint } = await sharedRoom();
+    // The limit counts per clock minute; keep the sends inside one.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    for (let i = 0; i < 8; i++) await owner.client.sendMessage(roomId, `Spam ${i}`);
+    expect(to(memberEndpoint)).toHaveLength(6);
   });
 });
 
 describe("push on invitations and room activity", () => {
   it("pushes room invitations to an invitee with an account", async () => {
-    const owner = await signedInUser("Inviter");
-    const guest = await signedInUser("Invitee");
-    await subscribe(guest.client);
-    const roomId = (
-      await owner.client.request("/api/rooms", { method: "POST", body: { name: "Cousins" } })
-    ).data.id as string;
-    const before = queuedPushes.length;
+    const owner = await user("Inviter");
+    const guest = await user("Invitee");
+    const endpoint = await subscribe(guest.client);
+    const roomId = await roomWith(owner, [], "Cousins");
     await owner.client.request(`/api/rooms/${roomId}/invitations`, {
       method: "POST",
       body: { email: guest.email },
     });
-    const [job] = await pushesTo(guest.id, before);
-    expect(job).toMatchObject({ kind: "room-invitation", roomId, actorId: owner.id });
+    expect(to(endpoint)).toHaveLength(1);
+    expect(new Headers(to(endpoint)[0]!.init.headers).get("urgency")).toBe("normal");
   });
 
   it("pushes member-joined to existing members, unless they turned room activity off", async () => {
-    const owner = await signedInUser("Host");
-    await subscribe(owner.client);
-    const roomId = (
-      await owner.client.request("/api/rooms", { method: "POST", body: { name: "Book Club" } })
-    ).data.id as string;
-    const joiner = await signedInUser("Joiner");
-    await owner.client.request(`/api/rooms/${roomId}/invitations`, {
-      method: "POST",
-      body: { email: joiner.email },
+    const owner = await user("Host");
+    const endpoint = await subscribe(owner.client);
+    await roomWith(owner, [await user("Joiner")], "Book Club");
+    expect(to(endpoint)).toHaveLength(1);
+
+    await owner.client.request("/api/me/notification-preferences", {
+      method: "PUT",
+      body: { messages: true, invitations: true, roomActivity: false },
     });
-    const [invitation] = (await joiner.client.request("/api/invitations")).data.invitations;
-    const before = queuedPushes.length;
-    await joiner.client.request(`/api/invitations/${invitation.id}/accept`, { method: "POST" });
-    const [job] = await pushesTo(owner.id, before);
-    expect(job).toMatchObject({ kind: "member-joined", actorId: joiner.id, roomId });
+    await roomWith(owner, [await user("Second Joiner")], "Book Club 2");
+    expect(to(endpoint)).toHaveLength(1);
   });
 });
 
-describe("push delivery (queue consumer)", () => {
-  async function messageJob() {
-    const { owner, member, roomId } = await sharedRoom();
-    const before = queuedPushes.length;
-    await owner.client.sendMessage(roomId, "Private words");
-    const [job] = await pushesTo(member.id, before);
-    return { owner, member, roomId, job: job! };
-  }
-
-  it("sends an encrypted, VAPID-signed push to each of the recipient's browsers, once", async () => {
-    const { member, job } = await messageJob();
-    await subscribe(member.client); // a second device
-    const requests = mockPushServices();
-
-    expect(await deliver([job])).toEqual([{ ack: true }]);
-    expect(requests).toHaveLength(2);
-    const headers = requests[0]!.init.headers as Record<string, string>;
-    expect(headers["content-encoding"]).toBe("aes128gcm");
-    expect(headers.authorization).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
-    expect(headers.urgency).toBe("high");
-    expect(headers.topic).toMatch(/^[0-9a-f]{32}$/);
-    // The body is ciphertext: the message text never appears in it.
-    const body = new TextDecoder().decode(requests[0]!.init.body as Uint8Array);
-    expect(body).not.toContain("Private words");
-
-    // A redelivered job doesn't buzz the same browsers again.
-    expect(await deliver([job])).toEqual([{ ack: true }]);
-    expect(requests).toHaveLength(2);
-  });
-
+describe("push service answers", () => {
   it("removes subscriptions the push service says are gone", async () => {
-    const { member, job } = await messageJob();
-    mockPushServices(() => new Response(null, { status: 410 }));
-    expect(await deliver([job])).toEqual([{ ack: true }]);
+    const { owner, member, roomId } = await sharedRoom();
+    respond = () => new Response(null, { status: 410 });
+    await owner.client.sendMessage(roomId, "Hello?");
     expect(await subscriptionCount(member.id)).toBe(0);
   });
 
-  it("retries temporary failures, honouring Retry-After", async () => {
-    const { member, job } = await messageJob();
-    mockPushServices(() => new Response(null, { status: 429, headers: { "Retry-After": "120" } }));
-    expect(await deliver([job])).toEqual([{ retry: { delaySeconds: 120 } }]);
-    expect(await subscriptionCount(member.id)).toBe(1);
-
-    vi.restoreAllMocks();
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timed out"));
-    expect(await deliver([job], undefined, 2)).toEqual([{ retry: { delaySeconds: 60 } }]);
-  });
-
-  it("drops rejected pushes without retrying or deleting the subscription", async () => {
-    const { member, job } = await messageJob();
-    mockPushServices(() => new Response(null, { status: 400 }));
-    expect(await deliver([job])).toEqual([{ ack: true }]);
-    expect(await subscriptionCount(member.id)).toBe(1);
-  });
-
-  it("re-checks membership and preferences at send time", async () => {
-    const { owner, member, roomId, job } = await messageJob();
-    const requests = mockPushServices();
-    await member.client.request("/api/me/notification-preferences", {
-      method: "PUT",
-      body: { messages: false, invitations: true, roomActivity: true },
-    });
-    expect(await deliver([job])).toEqual([{ ack: true }]);
-    expect(requests).toHaveLength(0);
-
-    await member.client.request("/api/me/notification-preferences", {
-      method: "PUT",
-      body: { messages: true, invitations: true, roomActivity: true },
-    });
-    await owner.client.request(`/api/rooms/${roomId}/members/${member.id}`, { method: "DELETE" });
-    expect(await deliver([job])).toEqual([{ ack: true }]);
-    expect(requests).toHaveLength(0);
-  });
-
-  it("drops malformed jobs and logs dead letters", async () => {
-    const requests = mockPushServices();
+  it.each([
+    ["busy", () => new Response(null, { status: 429, headers: { "Retry-After": "120" } })],
+    ["down", () => new Response(null, { status: 503 })],
+    ["rejecting the request", () => new Response(null, { status: 400 })],
+    [
+      "unreachable",
+      () => {
+        throw new Error("timed out");
+      },
+    ],
+  ])("drops the push but keeps the subscription when the service is %s", async (_label, answer) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await deliver([{ kind: "message" }])).toEqual([{ ack: true }]);
-    const dead: PushJob = {
-      id: "message:m:u",
-      kind: "message",
-      userId: "u",
-      roomId: "r",
-      actorId: null,
-      sourceId: "m",
-    };
-    expect(await deliver([dead], "baleh-push-notifications-dlq")).toEqual([{ ack: true }]);
-    expect(requests).toHaveLength(0);
+    const { owner, member, roomId, memberEndpoint } = await sharedRoom();
+    respond = answer;
+    const sent = await owner.client.sendMessage(roomId, "Still here");
+    expect(sent.status).toBe(201);
+    expect(to(memberEndpoint)).toHaveLength(1);
+    expect(await subscriptionCount(member.id)).toBe(1);
+  });
+
+  it("never logs endpoints or keys", async () => {
+    const logged: unknown[] = [];
+    for (const level of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args) => void logged.push(...args));
+    }
+    const { owner, roomId, memberEndpoint } = await sharedRoom();
+    respond = () => new Response(null, { status: 400 });
+    await owner.client.sendMessage(roomId, "Log check");
+    expect(logged).not.toHaveLength(0);
+    expect(JSON.stringify(logged)).not.toContain(memberEndpoint);
   });
 });
 
