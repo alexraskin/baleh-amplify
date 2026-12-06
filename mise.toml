@@ -1,3 +1,97 @@
+[settings]
+lockfile = true
+
 [tools]
 node = "26.13.1"
+# Pinned here because nixpkgs' AWS CLI predates `aws amplifygen3`.
 aws-cli = "2.43.3"
+terraform = "1.17"
+pre-commit = "4.7.0"
+tflint = "0.66.0"
+terraform-docs = "0.20.0" # matches terraform-docs/gh-actions, so CI and local agree
+trivy = "0.76.2"
+
+[env]
+_.path = ["{{config_root}}/node_modules/.bin"]
+
+[tasks.dev]
+description = "Local backend (Docker) + API server + Vite, via the Amplify local stack"
+run = "aws amplifygen3 local run"
+
+[tasks.build]
+run = "npm run build"
+
+[tasks.typecheck]
+run = "tsc -b"
+
+[tasks.lint]
+run = "oxlint"
+
+[tasks."lint:fix"]
+run = "oxlint --fix"
+
+[tasks.format]
+run = "oxfmt"
+
+[tasks."format:check"]
+run = "oxfmt --check"
+
+[tasks.check]
+description = "typecheck + lint + format:check"
+depends = ["typecheck", "lint", "format:check"]
+
+[tasks.test]
+run = "vitest run"
+
+[tasks."test:watch"]
+run = "vitest"
+
+[tasks."db:migration"]
+description = "Create a migration file: mise run db:migration \"add things\""
+usage = 'arg "<description>"'
+run = "aws amplifygen3 local migration create --description \"${usage_description}\""
+
+[tasks."db:migrate"]
+description = "Apply pending migrations to the local stack"
+run = "aws amplifygen3 local migration apply"
+
+[tasks.deploy]
+description = "Deploy the current tree to the preview environment"
+run = "aws amplifygen3 deploy"
+
+[tasks."tf:init"]
+description = "terraform init for $TF_ENV (default prod)"
+dir = "infrastructure/terraform"
+run = "terraform init -reconfigure -backend-config=envs/${TF_ENV:-prod}.backend.hcl"
+
+[tasks."tf:validate"]
+description = "Validate every Terraform root (modules through their root), no backend"
+# -lockfile=readonly: use the committed .terraform.lock.hcl, never write one.
+run = '''
+set -eu
+for d in infrastructure/terraform infrastructure/terraform/bootstrap; do
+  [ -d "$d" ] || continue
+  echo "$d"
+  terraform -chdir="$d" init -backend=false -lockfile=readonly -input=false >/dev/null
+  terraform -chdir="$d" validate
+done
+'''
+
+[tasks."tf:plan"]
+description = "terraform plan for $TF_ENV (default prod)"
+dir = "infrastructure/terraform"
+run = "terraform plan -var-file=envs/${TF_ENV:-prod}.tfvars -out=${TF_ENV:-prod}.tfplan"
+
+[tasks."tf:apply"]
+description = "terraform apply the saved plan for $TF_ENV (default prod)"
+dir = "infrastructure/terraform"
+run = "terraform apply ${TF_ENV:-prod}.tfplan"
+
+[tasks."tf:destroy"]
+description = "terraform destroy $TF_ENV (required, no default); asks for confirmation"
+dir = "infrastructure/terraform"
+run = "terraform destroy -var-file=envs/${TF_ENV:?set TF_ENV explicitly}.tfvars"
+
+[tasks."tf:lint"]
+description = "Run every pre-commit hook on all files"
+run = "pre-commit run --all-files"

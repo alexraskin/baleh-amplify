@@ -1,0 +1,31 @@
+locals {
+  environments = toset(["preview", "production"])
+
+  app_arn = "arn:aws:amplifygen3:${var.region}:${var.account_id}:app/${var.app_name}"
+
+  # us.anthropic.claude-haiku-5-5 -> anthropic.claude-haiku-5-5
+  foundation_model = join(".", slice(split(".", var.translation_model), 1, length(split(".", var.translation_model))))
+
+  build = {
+    install_command  = "npm ci"
+    build_command    = "npx adapter-nodejs build --entrypoint dist-server/server.mjs --route /api --static-dir dist"
+    output_directory = ".amplify"
+  }
+}
+
+locals {
+  environment_variables = {
+    for environment in local.environments : environment => concat(
+      [
+        for key, value in var.variables : {
+          key = key, value = value, type = "PLAINTEXT", scope = "ALL", comment = null
+        }
+      ],
+      [
+        for key, value in var.secrets[environment] : {
+          key = key, value = value, type = "SENSITIVE", scope = "ALL", comment = null
+        }
+      ],
+    )
+  }
+}

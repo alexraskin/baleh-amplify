@@ -43,3 +43,7 @@ infrastructure/terraform/modules/**/.terraform.lock.hcl
 
 /.amplify/
 /dist-server/
+
+# terraform
+infrastructure/terraform/.build/
+infrastructure/terraform/modules/**/.build/
