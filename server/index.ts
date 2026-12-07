@@ -86,7 +86,7 @@ const routes: Record<string, Handler> = {
       vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
     }),
   "GET /api/languages": () => getLanguages(),
-  "GET /api/me": (request, env, auth) => getMe(request, env, auth),
+  "GET /api/me": (request, _env, auth) => getMe(request, auth),
   "PATCH /api/me": (request, env, auth) => patchMe(request, env, auth),
   "PUT /api/me/language": (request, env, auth) => putLanguage(request, env, auth),
   "POST /api/me/avatar/uploads": (request, env, auth) => requestAvatarUpload(request, env, auth),

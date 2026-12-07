@@ -1,5 +1,5 @@
 import { ImagePlus, Reply, SendHorizontal, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent, type KeyboardEvent } from "react";
 
 import { imageTypes, mediaProblem } from "@shared/media.ts";
 import { MESSAGE_MAX_LENGTH } from "@shared/messages.ts";
@@ -92,7 +92,7 @@ export function Composer({
     setImage(null);
   }
 
-  function submit(event?: FormEvent) {
+  function submit(event?: SubmitEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!canSend) return;
     // The preview URL now belongs to the pending message.

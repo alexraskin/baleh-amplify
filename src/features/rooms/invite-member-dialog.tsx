@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 
 import type { CreatedInvitation } from "@shared/rooms.ts";
 import { createInvitationSchema } from "@shared/rooms.ts";
@@ -58,7 +58,7 @@ function InviteForm({
   const invite = useCreateInvitation(roomId);
   const { errors, validate } = useFormErrors(createInvitationSchema);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = validate(Object.fromEntries(new FormData(event.currentTarget)));
     if (!values) return;

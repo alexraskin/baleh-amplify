@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { createRoomSchema } from "@shared/rooms.ts";
@@ -32,7 +32,7 @@ function CreateRoomForm({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate();
   const { errors, validate } = useFormErrors(createRoomSchema);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = validate(Object.fromEntries(new FormData(event.currentTarget)));
     if (!values) return;

@@ -1,6 +1,4 @@
-import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
-import { generateText } from "ai";
 
 import { isLanguageCode, type LanguageCode } from "../shared/languages.ts";
 import type { MessageTranslation } from "../shared/messages.ts";
@@ -49,8 +47,13 @@ export class TranslationBlocked extends Error {
   }
 }
 
-export function bedrockProvider(env: Env): TranslationProvider | null {
+async function bedrockProvider(env: Env): Promise<TranslationProvider | null> {
   if (!env.BEDROCK_REGION || !env.TRANSLATION_MODEL_ID) return null;
+  // Keep translation SDK startup off the first profile or rooms request.
+  const [{ createAmazonBedrock }, { generateText }] = await Promise.all([
+    import("@ai-sdk/amazon-bedrock"),
+    import("ai"),
+  ]);
   const guardrailConfig =
     env.BEDROCK_GUARDRAIL_ID && env.BEDROCK_GUARDRAIL_VERSION
       ? {
@@ -122,7 +125,7 @@ const LEASE_MS = 60_000;
  * times, from anywhere: the send that created the rows, a reader, the sweep.
  */
 export async function translateMessage(env: Env, messageId: string) {
-  const provider = bedrockProvider(env);
+  const provider = await bedrockProvider(env);
   if (!provider) return; // Not configured (local dev without AWS): rows stay pending.
 
   const now = new Date();

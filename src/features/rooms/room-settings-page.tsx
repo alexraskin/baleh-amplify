@@ -1,5 +1,5 @@
 import { LogOut, ShieldMinus, ShieldPlus, Trash2, UserMinus, UserPlus, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type SubmitEvent, type ReactNode } from "react";
 import { useParams } from "react-router";
 
 import type { RoomDetail, RoomMember } from "@shared/rooms.ts";
@@ -101,7 +101,7 @@ function DetailsSection({ room, isOwner }: { room: RoomDetail; isOwner: boolean 
   const { errors, validate } = useFormErrors(updateRoomSchema);
   const [saved, setSaved] = useState(false);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaved(false);
     const values = validate(Object.fromEntries(new FormData(event.currentTarget)));

@@ -17,6 +17,7 @@ export interface SessionUser {
   name: string;
   email: string;
   emailVerified: boolean;
+  createdAt: string;
   displayName: string;
   preferredLanguage: string;
   avatarUrl: string | null;
@@ -67,39 +68,25 @@ async function verify(env: Env, token: string): Promise<Claims | null> {
 async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
   const email = (claims.email ?? "").toLowerCase();
   const name = (claims.name ?? "").trim() || email.split("@")[0] || "Member";
-  const row = await env.DB.prepare(
-    `insert into "user" ("id", "name", "email", "displayName")
-     values (?1, ?2, ?3, ?2)
-     on conflict ("id") do update set "email" = excluded."email", "updatedAt" = private.iso_now()
-       where "user"."email" is distinct from excluded."email"
-     returning "displayName", "preferredLanguage", "avatarUrl", "name"`,
-  )
-    .bind(claims.sub, name, email)
-    .first<{
-      displayName: string;
-      preferredLanguage: string;
-      avatarUrl: string | null;
-      name: string;
-    }>();
-  const profile =
-    row ??
-    (await env.DB.prepare(
-      `select "displayName", "preferredLanguage", "avatarUrl", "name" from "user" where "id" = ?`,
+  type ProfileRow = Pick<
+    SessionUser,
+    "email" | "displayName" | "preferredLanguage" | "avatarUrl" | "name" | "createdAt"
+  >;
+  const columns = '"email", "displayName", "preferredLanguage", "avatarUrl", "name", "createdAt"';
+  let profile = await env.DB.prepare(`select ${columns} from "user" where "id" = ?`)
+    .bind(claims.sub)
+    .first<ProfileRow>();
+  if (profile?.email !== email) {
+    profile = await env.DB.prepare(
+      `insert into "user" ("id", "name", "email", "displayName") values (?1, ?2, ?3, ?2)
+       on conflict ("id") do update set "email" = excluded."email", "updatedAt" = private.iso_now()
+       returning ${columns}`,
     )
-      .bind(claims.sub)
-      .first<{
-        displayName: string;
-        preferredLanguage: string;
-        avatarUrl: string | null;
-        name: string;
-      }>());
+      .bind(claims.sub, name, email)
+      .first<ProfileRow>();
+  }
   if (!profile) throw new HttpError(401, "Not signed in");
-  return {
-    id: claims.sub,
-    email,
-    emailVerified: claims.email_verified === true,
-    ...profile,
-  };
+  return { ...profile, id: claims.sub, emailVerified: claims.email_verified === true };
 }
 
 /**

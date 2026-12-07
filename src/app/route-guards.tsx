@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 
 import { FullPageSpinner } from "@/components/ui/spinner";
@@ -33,20 +33,14 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
-/**
- * Keeps signed-in users away from the login and registration screens. Spinner only
- * until the first session fetch settles (else a signed-in user sees the form flash):
- * better-auth sets isPending on every refetch while signed out (each tab focus),
- * which would unmount the form and wipe its input.
- */
-export function RedirectIfAuthenticated() {
+export function RedirectIfAuthenticated({
+  showWhilePending = false,
+}: {
+  showWhilePending?: boolean;
+}) {
   const { data: session, isPending } = authClient.useSession();
   const next = useSafeNext();
-  // Stays true across refetches: the guard stays mounted while its pages change.
-  const [settled, setSettled] = useState(!isPending);
-  if (!isPending && !settled) setSettled(true);
-
   if (session) return <Navigate to={next} replace />;
-  if (!settled) return <FullPageSpinner />;
+  if (isPending && !showWhilePending) return <FullPageSpinner />;
   return <Outlet />;
 }

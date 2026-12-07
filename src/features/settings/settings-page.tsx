@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type SubmitEvent, type ReactNode } from "react";
 import { z } from "zod";
 
 import { displayNameSchema, passwordSchema, type Profile } from "@shared/profile.ts";
@@ -158,7 +158,7 @@ function ProfileSection({ profile }: { profile: Profile }) {
   const { errors, validate } = useFormErrors(profileFormSchema);
   const [saved, setSaved] = useState(false);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaved(false);
     const values = validate(Object.fromEntries(new FormData(event.currentTarget)));
@@ -458,7 +458,7 @@ function PasswordSection() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaved(false);
     setFormError(null);
@@ -541,7 +541,7 @@ function TwoFactorSection() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function onPassword(event: FormEvent<HTMLFormElement>) {
+  async function onPassword(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
     const form = event.currentTarget;
@@ -568,7 +568,7 @@ function TwoFactorSection() {
     if (data && "totpURI" in data) setSetup(data);
   }
 
-  async function onCode(event: FormEvent<HTMLFormElement>) {
+  async function onCode(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
     const code = String(new FormData(event.currentTarget).get("code") ?? "").replace(/\s/g, "");

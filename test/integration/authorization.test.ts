@@ -1,5 +1,5 @@
 import { generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createAccount, mintToken, ORIGIN, signedInUser, TestClient } from "./harness.ts";
 
@@ -134,6 +134,12 @@ describe("identity", () => {
     const client = new TestClient({ token });
     const me = await client.request("/api/me");
     expect(me.data).toMatchObject({ id, email, displayName: "Newcomer", preferredLanguage: "en" });
+
+    {
+      using queries = vi.spyOn(client.env.DB, "execute");
+      expect((await client.request("/api/me")).data).toEqual(me.data);
+      expect(queries).toHaveBeenCalledTimes(1);
+    }
 
     const changed = email.replace("newcomer", "renamed");
     client.token = await mintToken({ sub: id, email: changed.toUpperCase(), name: "Newcomer" });

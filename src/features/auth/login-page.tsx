@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 
 import { signInSchema } from "@shared/profile.ts";
 
@@ -16,13 +16,15 @@ import { useFormErrors } from "./use-form-errors";
 export function LoginPage() {
   const { t } = useI18n();
   useDocumentTitle(t("auth.signIn"));
+  const { isPending } = authClient.useSession();
   const { errors, validate } = useFormErrors(signInSchema);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [needsCode, setNeedsCode] = useState(false);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isPending || submitting) return;
     setFormError(null);
     const values = validate(Object.fromEntries(new FormData(event.currentTarget)));
     if (!values) return;
@@ -72,7 +74,7 @@ export function LoginPage() {
           error={errors.password}
           required
         />
-        <Button type="submit" size="lg" className="mt-2" disabled={submitting}>
+        <Button type="submit" size="lg" className="mt-2" disabled={submitting || isPending}>
           {submitting ? t("auth.signingIn") : t("auth.signIn")}
         </Button>
       </form>

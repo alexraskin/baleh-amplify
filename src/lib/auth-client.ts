@@ -43,34 +43,10 @@ function setState(next: SessionState) {
   for (const listener of listeners) listener();
 }
 
-/** A JWT this close to expiring is replaced before use. */
-const RENEW_MARGIN_S = 60;
-let cachedToken: { token: string; expiresAt: number } | null = null;
-
-function expiryOf(token: string): number {
-  try {
-    const part = token.split(".")[1] ?? "";
-    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as {
-      exp?: unknown;
-    };
-    return typeof payload.exp === "number" ? payload.exp : 0;
-  } catch {
-    return 0;
-  }
-}
-
-/** The signed-in user's JWT for `Authorization: Bearer`, renewed when close to expiry. */
+/** The SDK caches the JWT and shares an in-flight renewal across API requests. */
 export async function getAccessToken(): Promise<string | null> {
-  const now = Date.now() / 1000;
-  if (cachedToken && cachedToken.expiresAt - now > RENEW_MARGIN_S) return cachedToken.token;
   const { data } = await backendAuth().getSession();
-  let token = data.session?.access_token ?? null;
-  if (token && expiryOf(token) - now <= RENEW_MARGIN_S) {
-    const renewed = await backendAuth().token();
-    token = renewed.data?.token ?? null;
-  }
-  cachedToken = token ? { token, expiresAt: expiryOf(token) } : null;
-  return token;
+  return data.session?.access_token ?? null;
 }
 
 async function loadProfile(token: string): Promise<Profile | null> {
@@ -90,11 +66,10 @@ let loading: Promise<void> | null = null;
 function refresh(): Promise<void> {
   loading ??= (async () => {
     try {
-      cachedToken = null;
       const { data, error } = await backendAuth().getSession();
       if (error && error.status !== 401) throw Object.assign(new Error(error.message), error);
       const session = data.session;
-      const token = session ? await getAccessToken() : null;
+      const token = session?.access_token;
       const profile = token ? await loadProfile(token) : null;
       if (!session || !profile) {
         setState({ data: null, isPending: false, error: null });
@@ -173,7 +148,6 @@ export const authClient = {
   async signOut() {
     // First, while the JWT still works: expire the API's media cookie on this origin.
     await apiFetch("/session/sign-out", { method: "POST" }).catch(() => {});
-    cachedToken = null;
     const { error } = await backendAuth().signOut();
     setState({ data: null, isPending: false, error: null });
     return { error };
