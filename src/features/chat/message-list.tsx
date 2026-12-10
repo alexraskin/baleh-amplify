@@ -17,15 +17,16 @@ export interface MessageListProps {
   loadingOlder: boolean;
   onLoadOlder: () => void;
   onRetry: (key: string) => void;
-  onReply: (key: string) => void;
+  /** Left out where the viewer can't write (the read-only showcase). */
+  onReply?: (key: string) => void;
   onDiscard: (key: string) => void;
   onInfo: (key: string) => void;
   /** Profile opener for a sender, or undefined when there's no profile to show. */
   profileAction?: (senderId: string) => (() => void) | undefined;
   /** Profile picture for a sender; initials are shown without one. */
   avatarOf?: (senderId: string) => string | undefined;
-  onDelete: (key: string) => void;
-  onReact: (key: string, emoji: ReactionEmoji | null) => void;
+  onDelete?: (key: string) => void;
+  onReact?: (key: string, emoji: ReactionEmoji | null) => void;
   /** Shown instead of the list when there are no messages. */
   empty: ReactNode;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -93,12 +94,12 @@ export function MessageList({
                 outgoing={outgoing}
                 showSender={showSender}
                 onRetry={() => onRetry(message.key)}
-                onReply={() => onReply(message.key)}
+                onReply={onReply && (() => onReply(message.key))}
                 onJumpToQuote={jumpTo}
                 onDiscard={() => onDiscard(message.key)}
                 onInfo={() => onInfo(message.key)}
-                onDelete={() => onDelete(message.key)}
-                onReact={(emoji) => onReact(message.key, emoji)}
+                onDelete={onDelete && (() => onDelete(message.key))}
+                onReact={onReact && ((emoji) => onReact(message.key, emoji))}
                 onSender={message.senderId ? profileAction?.(message.senderId) : undefined}
               />
             );

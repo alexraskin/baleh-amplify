@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormErrors } from "@/features/auth/use-form-errors";
 import { AvatarEditor } from "@/features/media/avatar-editor";
-import { useCurrentUser } from "@/features/profile/use-current-user";
+import { useCurrentUser, useDemoKind } from "@/features/profile/use-current-user";
 import { useI18n } from "@/lib/i18n";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
@@ -39,6 +39,8 @@ export function RoomSettingsPage() {
   const { roomId = "" } = useParams<{ roomId: string }>();
   const { t } = useI18n();
   const room = useRoom(roomId);
+  // Demo accounts manage nothing here (server/index.ts refuses it anyway).
+  const demo = useDemoKind() !== undefined;
   useDocumentTitle(room.data ? t("roomSettings.pageTitle", { room: room.data.name }) : undefined);
 
   if (room.isPending) {
@@ -50,7 +52,7 @@ export function RoomSettingsPage() {
   }
   if (room.isError) return <RoomNotFound />;
 
-  const isOwner = room.data.role === "owner";
+  const isOwner = room.data.role === "owner" && !demo;
 
   return (
     <div className="flex flex-1 flex-col bg-bg md:bg-surface">
@@ -61,9 +63,12 @@ export function RoomSettingsPage() {
       />
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 md:px-8 md:py-10">
         <DetailsSection room={room.data} isOwner={isOwner} />
-        <MembersSection room={room.data} isOwner={isOwner} />
+        <MembersSection
+          room={demo ? { ...room.data, role: "member" } : room.data}
+          isOwner={isOwner}
+        />
         {isOwner && <InvitationsSection roomId={room.data.id} />}
-        <ExitSection room={room.data} isOwner={isOwner} />
+        {!demo && <ExitSection room={room.data} isOwner={isOwner} />}
       </div>
     </div>
   );

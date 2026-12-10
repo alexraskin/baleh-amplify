@@ -53,18 +53,26 @@ export async function updateSignInUser(
   await call("update-user", { method: "POST", body: JSON.stringify({ userId, data }) });
 }
 
+/** Visitor demo accounts (server/demo.ts) the tests make; the sweep usually removes them. */
+const DEMO_VISITOR = /^guest-.+@demo\.baleh\.invalid$/;
+
 /** Removes every test account (the app's rows go with them, by cascade). */
 export async function removeTestUsers() {
+  await removeUsers(`@${TEST_EMAIL_DOMAIN}`, (email) => email.endsWith(`@${TEST_EMAIL_DOMAIN}`));
+  await removeUsers("guest-", (email) => DEMO_VISITOR.test(email));
+}
+
+async function removeUsers(search: string, ours: (email: string) => boolean) {
   for (;;) {
     const { users } = await call<{ users: { id: string; email: string }[] }>(
       `list-users?searchField=email&searchOperator=contains&searchValue=${encodeURIComponent(
-        `@${TEST_EMAIL_DOMAIN}`,
+        search,
       )}&limit=100`,
     );
-    const ours = users.filter((user) => user.email.endsWith(`@${TEST_EMAIL_DOMAIN}`));
-    if (ours.length === 0) return;
+    const matched = users.filter((user) => ours(user.email));
+    if (matched.length === 0) return;
     await Promise.all(
-      ours.map((user) =>
+      matched.map((user) =>
         call("remove-user", { method: "POST", body: JSON.stringify({ userId: user.id }) }),
       ),
     );

@@ -53,6 +53,18 @@ variable "vapid_ssm_prefix" {
   default     = ""
 }
 
+variable "showcase_enabled" {
+  description = "Offer \"See a sample conversation\" on the sign-in page: the shared, read-only showcase account. Seed it first (mise run demo:seed)."
+  type        = bool
+  default     = false
+}
+
+variable "demo_enabled" {
+  description = "Offer \"Try the demo\" on the sign-in page: a throwaway account per visitor, deleted after an hour, with capped sends (server/demo.ts)."
+  type        = bool
+  default     = false
+}
+
 variable "deletion_protection" {
   description = "Keep the media bucket and message key from being destroyed."
   type        = bool

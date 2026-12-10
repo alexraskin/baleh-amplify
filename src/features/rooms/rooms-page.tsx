@@ -7,7 +7,7 @@ import { RoomList } from "@/components/layout/room-list";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
-import { useCurrentUser } from "@/features/profile/use-current-user";
+import { useCurrentUser, useDemoKind } from "@/features/profile/use-current-user";
 import { useI18n } from "@/lib/i18n";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
@@ -21,6 +21,7 @@ export function RoomsPage() {
   const user = useCurrentUser();
   const rooms = useRooms();
   const [creating, setCreating] = useState(false);
+  const demo = useDemoKind();
   const hasRooms = (rooms.data?.length ?? 0) > 0;
 
   const noRooms = (
@@ -29,10 +30,12 @@ export function RoomsPage() {
       title={t("rooms.noRoomsTitle")}
       description={t("rooms.noRoomsDescription")}
       action={
-        <Button onClick={() => setCreating(true)}>
-          <Plus className="size-4" aria-hidden="true" />
-          {t("nav.newRoom")}
-        </Button>
+        !demo && (
+          <Button onClick={() => setCreating(true)}>
+            <Plus className="size-4" aria-hidden="true" />
+            {t("nav.newRoom")}
+          </Button>
+        )
       }
     />
   );
@@ -44,9 +47,11 @@ export function RoomsPage() {
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-2 bg-bg/95 px-4">
           <Logo />
           <div className="flex items-center gap-1">
-            <IconButton label={t("nav.newRoom")} onClick={() => setCreating(true)}>
-              <Plus className="size-5" />
-            </IconButton>
+            {!demo && (
+              <IconButton label={t("nav.newRoom")} onClick={() => setCreating(true)}>
+                <Plus className="size-5" />
+              </IconButton>
+            )}
             <ProfileMenu user={user} variant="compact" placement="bottom" />
           </div>
         </header>

@@ -113,6 +113,15 @@ export const fa: Catalog = {
   "auth.signInMismatch": "ایمیل و رمز عبور با هم نمی‌خوانند.",
   "auth.captchaFailed": "بررسی امنیتی انجام نشد. دوباره تلاش کنید.",
   "auth.signInFailed": "ورود انجام نشد.",
+  "auth.demoDivider": "یا",
+  "auth.tryDemo": "امتحان نسخهٔ نمایشی",
+  "auth.tryDemoHint": "نسخهٔ خودتان از یک گفتگوی گروهی به شش زبان که پس از یک ساعت پاک می‌شود.",
+  "auth.viewSample": "دیدن یک گفتگوی نمونه",
+  "auth.viewSampleHint": "یک گفتگوی گروهی فقط‌خواندنی به شش زبان، نمایش‌داده‌شده به زبان شما.",
+  "auth.openingDemo": "در حال باز کردن…",
+  "demo.visitorNotice":
+    "از یک حساب نمایشی استفاده می‌کنید. این حساب و هرچه در آن است پس از یک ساعت پاک می‌شود.",
+  "demo.showcaseNotice": "این گفتگوی نمونه فقط‌خواندنی است.",
   "auth.twoFactorTitle": "تأیید دومرحله‌ای",
   "auth.twoFactorDescription": "کد ۶ رقمی برنامهٔ احراز هویتتان را وارد کنید.",
   "auth.backupCodeDescription": "یکی از کدهای پشتیبانتان را وارد کنید. هر کد فقط یک بار کار می‌کند.",
@@ -544,6 +553,15 @@ export const faErrors: Record<string, string> = {
   "Not signed in": "وارد نشده‌اید",
   "Daily message limit reached. Try again tomorrow.":
     "به سقف پیام روزانه رسیده‌اید. فردا دوباره تلاش کنید.",
+  "Not available in the demo.": "در نسخهٔ نمایشی در دسترس نیست.",
+  "The demo has reached today's limit. Try again tomorrow.":
+    "نسخهٔ نمایشی به سقف امروزش رسیده. فردا دوباره تلاش کنید.",
+  "The demo is full for today. Try again tomorrow.":
+    "ظرفیت نسخهٔ نمایشی برای امروز پر است. فردا دوباره تلاش کنید.",
+  "The demo is busy. Try again in a minute.":
+    "نسخهٔ نمایشی شلوغ است. یک دقیقهٔ دیگر دوباره تلاش کنید.",
+  "The demo isn't available right now.": "نسخهٔ نمایشی الان در دسترس نیست.",
+  "The demo isn't ready yet.": "نسخهٔ نمایشی هنوز آماده نیست.",
   "Too many requests. Wait a moment and try again.":
     "درخواست‌ها زیاد است. کمی صبر کنید و دوباره تلاش کنید.",
   "Room not found": "گفتگو پیدا نشد",

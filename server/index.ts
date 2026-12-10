@@ -2,9 +2,10 @@ import type { Env } from "./platform/env.ts";
 import pkg from "../package.json" with { type: "json" };
 import { getAdminAccess, getAdminUsage, getAdminAudit } from "./routes/admin.ts";
 import { getLive, postRoomEvent } from "./routes/live.ts";
+import { createVisitor, seedShowcase, showcaseSignIn } from "./demo.ts";
 import { runSweep } from "./sweep.ts";
 import { withDeferred } from "./platform/background.ts";
-import { createAuth, mediaCookie, signOut, type Auth } from "./session.ts";
+import { createAuth, mediaCookie, signOut, type Auth, type DemoAccountKind } from "./session.ts";
 import { errorResponse, HttpError, json } from "./http.ts";
 import {
   acceptInvitation,
@@ -83,6 +84,8 @@ const routes: Record<string, Handler> = {
     json({
       version: pkg.version,
       signUpEnabled: false,
+      demoEnabled: env.DEMO_ENABLED,
+      showcaseEnabled: env.SHOWCASE_ENABLED,
       vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
     }),
   "GET /api/languages": () => getLanguages(),
@@ -161,6 +164,9 @@ const routes: Record<string, Handler> = {
   "POST /api/rooms/:roomId/events": (request, env, auth, { roomId }) =>
     postRoomEvent(request, env, auth, roomId!),
   "POST /api/internal/sweep": (request, env) => runSweep(request, env),
+  "POST /api/internal/demo/seed": (request, env) => seedShowcase(request, env),
+  "POST /api/demo": (request, env) => createVisitor(request, env),
+  "POST /api/demo/showcase": (request, env) => showcaseSignIn(request, env),
 
   "GET /api/invitations": (request, env, auth) => listMyInvitations(request, env, auth),
   "POST /api/invitations/:id/accept": (request, env, auth, { id }) =>
@@ -187,7 +193,37 @@ const mediaRoutes = new Set([
   "GET /api/attachments/:attachmentId",
 ]);
 
+/**
+ * The only writes demo accounts (server/demo.ts) may make. The showcase is shared by everyone
+ * who opens it, so it can't post or change anything others would see; a visitor can talk in
+ * their own copy of the sample but can't make rooms, invite anyone or set up push.
+ * Password and two-step changes go to the auth service, not here: showcaseSignIn undoes them.
+ */
+const showcaseWrites = new Set([
+  "POST /api/session/sign-out",
+  "PUT /api/me/language",
+  "POST /api/rooms/:roomId/receipts",
+  "POST /api/rooms/:roomId/events",
+  "POST /api/notifications/read",
+  "POST /api/notifications/:id/read",
+]);
+const demoWrites: Record<DemoAccountKind, Set<string>> = {
+  showcase: showcaseWrites,
+  persona: new Set(),
+  visitor: new Set([
+    ...showcaseWrites,
+    "PATCH /api/me",
+    "POST /api/rooms/:roomId/messages",
+    "DELETE /api/rooms/:roomId/messages/:messageId",
+    "PUT /api/rooms/:roomId/messages/:messageId/reaction",
+    "POST /api/rooms/:roomId/voice/uploads",
+    "POST /api/rooms/:roomId/uploads",
+    "PUT /api/uploads/:token",
+  ]),
+};
+
 interface CompiledRoute {
+  key: string;
   method: string;
   segments: string[];
   handler: Handler;
@@ -196,7 +232,7 @@ interface CompiledRoute {
 
 const compiled: CompiledRoute[] = Object.entries(routes).map(([key, handler]) => {
   const [method = "", path = ""] = key.split(" ");
-  return { method, segments: path.split("/"), handler, media: mediaRoutes.has(key) };
+  return { key, method, segments: path.split("/"), handler, media: mediaRoutes.has(key) };
 });
 
 function matchPath(segments: string[], parts: string[]): Params | null {
@@ -231,7 +267,15 @@ function findRoute(request: Request) {
 }
 
 async function route(request: Request, env: Env, found: ReturnType<typeof findRoute>, auth: Auth) {
-  if (found.route) return found.route.handler(request, env, auth, found.params!);
+  if (found.route) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      const demo = (await auth.user())?.demo;
+      if (demo && !demoWrites[demo].has(found.route.key)) {
+        throw new HttpError(403, "Not available in the demo.");
+      }
+    }
+    return found.route.handler(request, env, auth, found.params!);
+  }
   if (found.pathMatched) throw new HttpError(405, "Method not allowed");
   throw new HttpError(404, "Not found");
 }

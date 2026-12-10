@@ -36,7 +36,7 @@ import {
 import { useReceiptAcks } from "@/features/chat/use-receipt-acks";
 import { useRoomSocket, useTypingSignal, type TypingUser } from "@/features/chat/use-room-socket";
 import { useSendMessage, type PendingImage } from "@/features/chat/use-send-message";
-import { useCurrentUser } from "@/features/profile/use-current-user";
+import { useCurrentUser, useDemoKind } from "@/features/profile/use-current-user";
 import { ApiError } from "@/lib/api";
 import { useI18n, type I18n } from "@/lib/i18n";
 import { useDocumentTitle } from "@/lib/use-document-title";
@@ -81,8 +81,11 @@ function RoomChat({ room }: { room: RoomDetail }) {
   const [inviting, setInviting] = useState(false);
   const [searching, setSearching] = useState(false);
 
-  const isOwner = room.role === "owner";
-  const isModerator = room.role !== "member";
+  // Demo accounts manage nothing; the showcase, which owns the sample room, writes nothing.
+  const demo = useDemoKind();
+  const readOnly = demo === "showcase";
+  const isOwner = room.role === "owner" && !demo;
+  const isModerator = room.role !== "member" && !demo;
   const [deleting, setDeleting] = useState<string | null>(null);
   // The socket event updates the cache for everyone, including us.
   const remove = useMutation({ mutationFn: (id: string) => deleteMessage(room.id, id) });
@@ -275,24 +278,36 @@ function RoomChat({ room }: { room: RoomDetail }) {
           loadingOlder={history.isFetchingNextPage}
           onLoadOlder={loadOlder}
           onRetry={sender.retry}
-          onReply={(key) => {
-            const view = loaded.get(key);
-            if (view) setReplyingTo(quoteOf(view));
-          }}
+          onReply={
+            readOnly
+              ? undefined
+              : (key) => {
+                  const view = loaded.get(key);
+                  if (view) setReplyingTo(quoteOf(view));
+                }
+          }
           onDiscard={sender.discard}
           onInfo={(id) => {
             const message = confirmed.find((candidate) => candidate.id === id);
             if (message) setInfoFor({ id: message.id, text: message.text });
           }}
-          onDelete={(id) => {
-            remove.reset();
-            setDeleting(id);
-          }}
-          onReact={(id, emoji) => {
-            // Shown at once; the server's broadcast confirms it, a failure reloads the truth.
-            setReaction(queryClient, room.id, id, user.id, emoji);
-            putReaction(room.id, id, emoji).catch(() => catchUp(queryClient, room.id));
-          }}
+          onDelete={
+            readOnly
+              ? undefined
+              : (id) => {
+                  remove.reset();
+                  setDeleting(id);
+                }
+          }
+          onReact={
+            readOnly
+              ? undefined
+              : (id, emoji) => {
+                  // Shown at once; the server's broadcast confirms it, a failure reloads the truth.
+                  setReaction(queryClient, room.id, id, user.id, emoji);
+                  putReaction(room.id, id, emoji).catch(() => catchUp(queryClient, room.id));
+                }
+          }
           profileAction={(senderId) =>
             room.members.some((member) => member.userId === senderId)
               ? () => setProfileOf(senderId)
@@ -335,13 +350,19 @@ function RoomChat({ room }: { room: RoomDetail }) {
           )}
         </div>
       </div>
-      <Composer
-        replyingTo={replyingTo}
-        onCancelReply={() => setReplyingTo(null)}
-        onSend={send}
-        onKeystroke={typingSignal.keystroke}
-        onStopTyping={typingSignal.stop}
-      />
+      {readOnly ? (
+        <p className="border-t border-border px-4 py-4 text-center text-sm text-text-muted md:px-8">
+          {t("demo.showcaseNotice")}
+        </p>
+      ) : (
+        <Composer
+          replyingTo={replyingTo}
+          onCancelReply={() => setReplyingTo(null)}
+          onSend={send}
+          onKeystroke={typingSignal.keystroke}
+          onStopTyping={typingSignal.stop}
+        />
+      )}
 
       <ConfirmDialog
         open={deleting !== null}

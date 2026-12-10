@@ -112,6 +112,16 @@ export const es: Catalog = {
   "auth.signInMismatch": "El correo y la contraseña no coinciden.",
   "auth.captchaFailed": "No pudimos comprobar que eres una persona. Inténtalo de nuevo.",
   "auth.signInFailed": "No se pudo iniciar sesión.",
+  "auth.demoDivider": "o",
+  "auth.tryDemo": "Probar la demo",
+  "auth.tryDemoHint":
+    "Tu propia copia de un chat de grupo en seis idiomas, que se borra al cabo de una hora.",
+  "auth.viewSample": "Ver una conversación de ejemplo",
+  "auth.viewSampleHint": "Un chat de grupo de solo lectura en seis idiomas, mostrado en el tuyo.",
+  "auth.openingDemo": "Abriendo…",
+  "demo.visitorNotice":
+    "Estás usando una cuenta de demostración. Se borra con todo su contenido al cabo de una hora.",
+  "demo.showcaseNotice": "Esta conversación de ejemplo es de solo lectura.",
   "auth.twoFactorTitle": "Verificación en dos pasos",
   "auth.twoFactorDescription": "Introduce el código de 6 dígitos de tu app de autenticación.",
   "auth.backupCodeDescription":
@@ -547,6 +557,15 @@ export const esErrors: Record<string, string> = {
   "Not signed in": "No has iniciado sesión",
   "Daily message limit reached. Try again tomorrow.":
     "Llegaste al límite diario de mensajes. Inténtalo de nuevo mañana.",
+  "Not available in the demo.": "No disponible en la demo.",
+  "The demo has reached today's limit. Try again tomorrow.":
+    "La demo llegó a su límite de hoy. Inténtalo de nuevo mañana.",
+  "The demo is full for today. Try again tomorrow.":
+    "La demo está completa por hoy. Inténtalo de nuevo mañana.",
+  "The demo is busy. Try again in a minute.":
+    "La demo está ocupada. Inténtalo de nuevo en un minuto.",
+  "The demo isn't available right now.": "La demo no está disponible ahora mismo.",
+  "The demo isn't ready yet.": "La demo aún no está lista.",
   "Too many requests. Wait a moment and try again.":
     "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
   "Room not found": "Sala no encontrada",

@@ -1,3 +1,5 @@
+import type { DemoKind } from "@shared/demo.ts";
+
 import { authClient } from "@/lib/auth-client";
 import type { UserSummary } from "@/types/models";
 
@@ -16,4 +18,9 @@ export function useCurrentUser(): UserSummary {
     preferredLanguage: user.preferredLanguage ?? "en",
     avatarUrl: user.avatarUrl ?? undefined,
   };
+}
+
+/** Set for demo accounts (server/demo.ts), which can't create rooms, invite, or change sign-in. */
+export function useDemoKind(): DemoKind | undefined {
+  return authClient.useSession().data?.user.demo;
 }

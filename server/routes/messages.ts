@@ -339,7 +339,7 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
   }
 
   // Reserve the maximum transcript length so queued speech cannot bypass the text budget.
-  await chargeDailyBudget(env, user.id, voice ? MESSAGE_MAX_LENGTH : text.length);
+  await chargeDailyBudget(env, user, voice ? MESSAGE_MAX_LENGTH : text.length);
 
   // The upload chose the message id, since it's part of the object key.
   const id = claim?.messageId ?? crypto.randomUUID();
