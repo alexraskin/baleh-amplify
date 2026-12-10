@@ -34,7 +34,47 @@ resource "awscc_amplifygen3_app" "this" {
 
   tags = [for key, value in var.tags : { key = key, value = value }]
 
+  # Workaround for cloudformation-coverage-roadmap#2607: once the app is connected to GitHub,
+  # every Cloud Control update fails (ProductionBranch is required but write-only). Variables
+  # are pushed by terraform_data.environment_variables below instead. Drop this and that
+  # resource once the schema is fixed.
+  lifecycle {
+    ignore_changes = [
+      production_environment.environment_variables,
+      preview_environment.environment_variables,
+    ]
+  }
+
   depends_on = [aws_iam_role_policy.environment]
+}
+
+# Sets each environment's variables with `aws amplifygen3 var upload` (outside Cloud Control)
+# whenever they change. Upload adds or replaces keys; it never removes one, so a removed
+# variable needs `aws amplifygen3 var unset <KEY> --app <app> --env <env>`. Like any
+# variable change, it takes effect on the next deployment.
+resource "terraform_data" "environment_variables" {
+  for_each = local.environments
+
+  triggers_replace = sha256(jsonencode(local.environment_variables[each.key]))
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      file=$(mktemp)
+      trap 'rm -f "$file"' EXIT
+      printf '%s\n' "$VARIABLES" > "$file"
+      aws amplifygen3 var upload "$file" --app "$APP" --env "$ENVIRONMENT" $${SECRETS:+--secrets "$SECRETS"} < /dev/null
+    EOT
+    environment = {
+      APP         = var.app_name
+      ENVIRONMENT = each.key
+      VARIABLES   = join("\n", [for v in local.environment_variables[each.key] : "${v.key}=${v.value}"])
+      SECRETS     = join(",", nonsensitive(keys(var.secrets[each.key])))
+    }
+  }
+
+  depends_on = [awscc_amplifygen3_app.this]
 }
 
 # First-party integrations: Amplify injects BUCKET_NAME/BUCKET_REGION and
