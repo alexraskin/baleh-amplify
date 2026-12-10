@@ -11,6 +11,8 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 [**baleh-u2uj8a.amplify.app**](https://baleh-u2uj8a.amplify.app)
 
+<sub>Made for the **AWS Amplify your Ideas Competition** · #AWSAmplifyCompetition</sub>
+
 <br />
 
 <a href="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96"><img src="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
