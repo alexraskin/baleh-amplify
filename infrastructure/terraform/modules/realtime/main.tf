@@ -65,7 +65,7 @@ resource "aws_cloudwatch_log_group" "authorizer" {
 resource "aws_lambda_function" "authorizer" {
   function_name    = "${var.name}-realtime-authorizer"
   role             = aws_iam_role.authorizer.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   architectures    = ["arm64"]
   handler          = "index.handler"
   filename         = data.archive_file.authorizer.output_path
