@@ -5,6 +5,7 @@ import { NavLink } from "react-router";
 import { Logo } from "@/components/brand/logo";
 import { IconButton } from "@/components/ui/icon-button";
 import { useUnreadCount } from "@/features/notifications/queries";
+import { useDemoKind } from "@/features/profile/use-current-user";
 import { CreateRoomDialog } from "@/features/rooms/create-room-dialog";
 import { PendingInvitations } from "@/features/rooms/pending-invitations";
 import { cn } from "@/lib/cn";
@@ -23,6 +24,7 @@ export function Sidebar({ user }: SidebarProps) {
   const { t } = useI18n();
   const [creating, setCreating] = useState(false);
   const unread = useUnreadCount();
+  const demo = useDemoKind();
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
       "flex h-11 items-center gap-3 rounded-xl px-3 text-sm transition-colors",
@@ -41,26 +43,30 @@ export function Sidebar({ user }: SidebarProps) {
           <h2 className="text-xs font-medium tracking-wide text-text-muted uppercase">
             {t("nav.rooms")}
           </h2>
-          <IconButton
-            label={t("nav.newRoom")}
-            className="size-8 rounded-lg"
-            onClick={() => setCreating(true)}
-          >
-            <Plus className="size-4" />
-          </IconButton>
+          {!demo && (
+            <IconButton
+              label={t("nav.newRoom")}
+              className="size-8 rounded-lg"
+              onClick={() => setCreating(true)}
+            >
+              <Plus className="size-4" />
+            </IconButton>
+          )}
         </div>
         <RoomList
           className="px-2 pb-2"
           empty={
             <div className="flex flex-col items-start gap-2 px-3 py-4">
               <p className="text-sm text-text-muted">{t("nav.noRooms")}</p>
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                className="text-sm font-medium text-accent hover:text-accent-hover"
-              >
-                {t("nav.createFirstRoom")}
-              </button>
+              {!demo && (
+                <button
+                  type="button"
+                  onClick={() => setCreating(true)}
+                  className="text-sm font-medium text-accent hover:text-accent-hover"
+                >
+                  {t("nav.createFirstRoom")}
+                </button>
+              )}
             </div>
           }
         />

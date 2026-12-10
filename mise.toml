@@ -60,6 +60,10 @@ run = "aws amplifygen3 local migration create --description \"${usage_descriptio
 description = "Apply pending migrations to the local stack"
 run = "aws amplifygen3 local migration apply"
 
+[tasks."demo:seed"]
+description = "Seed the sample conversation (showcase + demo): mise run demo:seed -- [production|preview|local] [--url U] [--reset] [--no-voice]"
+run = "node scripts/seed-showcase.ts"
+
 [tasks."deploy:preview"]
 description = "Deploy the current tree to the preview environment"
 alias = "deploy"

@@ -1,8 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
-
+import { sweepDemoAccounts } from "./demo.ts";
 import { HttpError, json } from "./http.ts";
 import { sweepOrphanedUploads } from "./media.ts";
 import type { Env } from "./platform/env.ts";
+import { sweepAuthorized } from "./sweep-auth.ts";
 import { sweepTranscriptions } from "./transcription.ts";
 import { sweepTranslations } from "./translation.ts";
 
@@ -13,19 +13,14 @@ import { sweepTranslations } from "./translation.ts";
  * 60-second request limit; what's left waits for the next run.
  */
 
-function authorized(request: Request, env: Env) {
-  const sent = Buffer.from(request.headers.get("X-Sweep-Secret") ?? "");
-  const expected = Buffer.from(env.SWEEP_SECRET ?? "");
-  return expected.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected);
-}
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function runSweep(request: Request, env: Env) {
-  if (!authorized(request, env)) throw new HttpError(404, "Not found");
+  if (!sweepAuthorized(request, env)) throw new HttpError(404, "Not found");
   const now = Date.now();
   const translations = await sweepTranslations(env, now);
   await sweepTranscriptions(env, now);
+  const demoAccounts = await sweepDemoAccounts(env, now);
 
   // Housekeeping, once every half hour or so.
   let orphans = 0;
@@ -43,5 +38,5 @@ export async function runSweep(request: Request, env: Env) {
       ),
     ]);
   }
-  return json({ translations, orphans });
+  return json({ translations, orphans, demoAccounts });
 }

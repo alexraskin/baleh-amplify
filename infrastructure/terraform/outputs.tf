@@ -19,3 +19,9 @@ output "message_key_production" {
   value       = random_bytes.message_key["production"].base64
   sensitive   = true
 }
+
+output "sweep_secrets" {
+  description = "Per environment: the secret for /api/internal/* (mise run demo:seed sends it)."
+  value       = { for environment, secret in random_password.sweep_secret : environment => secret.result }
+  sensitive   = true
+}

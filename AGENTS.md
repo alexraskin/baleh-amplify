@@ -24,6 +24,8 @@ It runs in its own AWS account, `baleh` (509144673443), a member of the organiza
   are minted by the harness, AppSync is a fake that records every publish
   (`test/integration/harness.ts`).
 - `mise run format` to fix formatting.
+- `mise run demo:seed -- [production|preview|local] [--reset]`: the sample conversation for the
+  showcase and visitor demos (`scripts/seed-showcase.ts`; local needs `SWEEP_SECRET` in `.env.local`).
 - `mise run dev`: `aws amplifygen3 local run`, i.e. the local backend in Docker (Postgres, auth,
   Mailpit) plus `npm run dev` (API server on :8787, Vite on :3000 proxying `/api`).
   Local users: `aws amplifygen3 local backend user create --email <e> --email-verified`.
@@ -81,6 +83,13 @@ It runs in its own AWS account, `baleh` (509144673443), a member of the organiza
 - Logs never contain email addresses, links, tokens, push endpoints or keys.
 - Sign-up is off (`backend.auth.emailAndPassword.disableSignUp`); accounts are created in the
   Amplify console or with `aws amplifygen3 backend user create`. No app email yet.
+- Demo accounts (`server/demo.ts`, table `demoAccount`), both off unless their flag is set
+  (Terraform `showcase_enabled` / `demo_enabled` → `SHOWCASE_ENABLED` / `DEMO_ENABLED`):
+  the shared **showcase** reads the sample conversation and is read-only; a **visitor** gets a
+  throwaway account with its own copy, signed out after an hour and deleted by the next sweep. Their writes are an
+  allowlist in `server/index.ts` (`demoWrites`): a new write route is refused to them unless
+  added there. Visitors share one daily ceiling (`demoUsage`, `chargeDailyBudget`). Seed the
+  sample once per environment: `mise run demo:seed` (Polly records the voice lines).
 
 ## Database
 

@@ -41,6 +41,8 @@ module "app" {
           REALTIME_WS_URL   = module.realtime[environment].ws_url
           REALTIME_REGION   = var.aws_region
           TRANSCRIBE_PREFIX = "${local.name}-${environment}"
+          SHOWCASE_ENABLED  = tostring(var.showcase_enabled)
+          DEMO_ENABLED      = tostring(var.demo_enabled)
           VITE_MEDIA_ORIGIN = "https://${module.media[environment].bucket_regional_domain_name}"
           VITE_REALTIME_URL = module.realtime[environment].ws_url
         },

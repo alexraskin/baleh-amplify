@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { DemoKind } from "./demo.ts";
 import { defaultLanguage, languageCodes, type LanguageCode } from "./languages.ts";
 
 /*
@@ -71,4 +72,6 @@ export interface Profile {
   preferredLanguage: LanguageCode;
   avatarUrl: string | null;
   createdAt: string;
+  /** Set on demo accounts (server/demo.ts): the UI hides what they can't do. */
+  demo?: DemoKind;
 }

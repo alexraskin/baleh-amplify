@@ -68,7 +68,8 @@ async function saveProfile(db: Database, userId: string, changes: UpdateProfileI
 
 export async function getMe(request: Request, auth: Auth) {
   const user = await requireUser(auth, request);
-  return json(toProfile(user));
+  const demo = user.demo === "persona" ? null : user.demo;
+  return json({ ...toProfile(user), ...(demo && { demo }) } satisfies Profile);
 }
 
 export async function patchMe(request: Request, env: Env, auth: Auth) {

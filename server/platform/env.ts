@@ -38,6 +38,10 @@ export interface Env {
   VAPID_PUBLIC_KEY: string | undefined;
   VAPID_PRIVATE_KEY: string | undefined;
   VAPID_SUBJECT: string | undefined;
+  /** "Try the demo": a throwaway account per visitor (server/demo.ts). Off unless "true". */
+  DEMO_ENABLED: boolean;
+  /** "See a sample conversation": the shared read-only showcase account. Off unless "true". */
+  SHOWCASE_ENABLED: boolean;
 }
 
 export function readEnv(source: NodeJS.ProcessEnv = process.env) {
@@ -65,6 +69,8 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     VAPID_PUBLIC_KEY: optional("VAPID_PUBLIC_KEY"),
     VAPID_PRIVATE_KEY: optional("VAPID_PRIVATE_KEY"),
     VAPID_SUBJECT: optional("VAPID_SUBJECT"),
+    DEMO_ENABLED: source.DEMO_ENABLED === "true",
+    SHOWCASE_ENABLED: source.SHOWCASE_ENABLED === "true",
   };
 }
 

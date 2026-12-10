@@ -66,20 +66,33 @@ export function SettingsPage() {
           </div>
         ) : (
           <>
-            <ProfileSection profile={profile.data} />
+            {/* Demo accounts (server/demo.ts) can only pick a language and a theme. */}
+            {profile.data.demo ? (
+              <Card className="p-5 text-sm text-text-muted">
+                {profile.data.demo === "showcase"
+                  ? t("demo.showcaseNotice")
+                  : t("demo.visitorNotice")}
+              </Card>
+            ) : (
+              <ProfileSection profile={profile.data} />
+            )}
             <SettingsSection id="preferences-heading" title={t("settings.preferences")}>
               <div className="flex flex-col gap-6">
                 <LanguageSection current={profile.data.preferredLanguage} />
                 <AppearanceSection />
               </div>
             </SettingsSection>
-            <NotificationsSection userId={profile.data.id} />
-            <SettingsSection id="security-heading" title={t("settings.security")}>
-              <div className="flex flex-col gap-6">
-                <PasswordSection />
-                <TwoFactorSection />
-              </div>
-            </SettingsSection>
+            {!profile.data.demo && (
+              <>
+                <NotificationsSection userId={profile.data.id} />
+                <SettingsSection id="security-heading" title={t("settings.security")}>
+                  <div className="flex flex-col gap-6">
+                    <PasswordSection />
+                    <TwoFactorSection />
+                  </div>
+                </SettingsSection>
+              </>
+            )}
           </>
         )}
       </div>

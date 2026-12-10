@@ -21,7 +21,11 @@ export interface SessionUser {
   displayName: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  /** A demo account's kind (server/demo.ts), or null for everyone else. */
+  demo: DemoAccountKind | null;
 }
+
+export type DemoAccountKind = "showcase" | "persona" | "visitor";
 
 /** Per request: who's calling, resolved once and only when a route asks. */
 export interface Auth {
@@ -64,15 +68,18 @@ async function verify(env: Env, token: string): Promise<Claims | null> {
 /**
  * The app's row for this user, created on their first request. Email follows the token:
  * an address change in the auth service reaches the profile on the next request.
+ * A visitor demo account past its expiry is signed out here, before the sweep removes it.
  */
-async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
+async function loadProfile(env: Env, claims: Claims): Promise<SessionUser | null> {
   const email = (claims.email ?? "").toLowerCase();
   const name = (claims.name ?? "").trim() || email.split("@")[0] || "Member";
   type ProfileRow = Pick<
     SessionUser,
-    "email" | "displayName" | "preferredLanguage" | "avatarUrl" | "name" | "createdAt"
-  >;
-  const columns = '"email", "displayName", "preferredLanguage", "avatarUrl", "name", "createdAt"';
+    "email" | "displayName" | "preferredLanguage" | "avatarUrl" | "name" | "createdAt" | "demo"
+  > & { demoExpiresAt: string | null };
+  const columns = `"email", "displayName", "preferredLanguage", "avatarUrl", "name", "createdAt",
+    (select "kind" from "demoAccount" d where d."userId" = "user"."id") as "demo",
+    (select "expiresAt" from "demoAccount" d where d."userId" = "user"."id") as "demoExpiresAt"`;
   let profile = await env.DB.prepare(`select ${columns} from "user" where "id" = ?`)
     .bind(claims.sub)
     .first<ProfileRow>();
@@ -86,7 +93,18 @@ async function loadProfile(env: Env, claims: Claims): Promise<SessionUser> {
       .first<ProfileRow>();
   }
   if (!profile) throw new HttpError(401, "Not signed in");
-  return { ...profile, id: claims.sub, emailVerified: claims.email_verified === true };
+  if (profile.demoExpiresAt && profile.demoExpiresAt < new Date().toISOString()) return null;
+  return {
+    id: claims.sub,
+    name: profile.name,
+    email: profile.email,
+    emailVerified: claims.email_verified === true,
+    createdAt: profile.createdAt,
+    displayName: profile.displayName,
+    preferredLanguage: profile.preferredLanguage,
+    avatarUrl: profile.avatarUrl,
+    demo: profile.demo,
+  };
 }
 
 /**
@@ -186,15 +204,30 @@ export const DAILY_CHARACTER_BUDGET = 50_000;
 export const DAILY_MESSAGE_LIMIT = 1_000;
 
 /**
+ * Visitor demo accounts (server/demo.ts) get far less, and all of them together share one
+ * daily ceiling: that ceiling, not the per-account one, bounds what the demo can cost.
+ * A visitor lasts an hour (VISITOR_LIFETIME_MS), so these are in effect per account. A voice
+ * message reserves MESSAGE_MAX_LENGTH (4,000), so a visitor can send two.
+ */
+export const DEMO_DAILY_CHARACTER_BUDGET = 10_000;
+export const DEMO_DAILY_MESSAGE_LIMIT = 10;
+export const DEMO_TOTAL_DAILY_CHARACTER_BUDGET = 100_000;
+export const DEMO_TOTAL_DAILY_MESSAGE_LIMIT = 2_000;
+
+const dailyLimitReached = "Daily message limit reached. Try again tomorrow.";
+
+/**
  * Counts one message of `characters` against today's usage, or throws 429 if that would pass
- * either daily limit. Atomic.
+ * either daily limit. Atomic per counter; a visitor demo account is also counted against the
+ * demo's shared total, and when that is spent its own count keeps the message it didn't send.
  */
 export async function chargeDailyBudget(
   env: Env,
-  userId: string,
+  user: Pick<SessionUser, "id" | "demo">,
   characters: number,
 ): Promise<void> {
   const day = new Date().toISOString().slice(0, 10);
+  const demo = user.demo !== null;
   const row = await env.DB.prepare(
     `insert into "dailyUsage" ("userId", "day", "characters", "messages")
      select ?1, ?2, ?3::int, 1 where ?3::int <= ?4::int and 1 <= ?5::int
@@ -205,9 +238,29 @@ export async function chargeDailyBudget(
          and "dailyUsage"."messages" + 1 <= ?5
      returning "characters"`,
   )
-    .bind(userId, day, characters, DAILY_CHARACTER_BUDGET, DAILY_MESSAGE_LIMIT)
+    .bind(
+      user.id,
+      day,
+      characters,
+      demo ? DEMO_DAILY_CHARACTER_BUDGET : DAILY_CHARACTER_BUDGET,
+      demo ? DEMO_DAILY_MESSAGE_LIMIT : DAILY_MESSAGE_LIMIT,
+    )
     .first();
-  if (!row) throw new HttpError(429, "Daily message limit reached. Try again tomorrow.");
+  if (!row) throw new HttpError(429, dailyLimitReached);
+  if (!demo) return;
+  const total = await env.DB.prepare(
+    `insert into "demoUsage" ("day", "characters", "messages")
+     select ?1, ?2::int, 1 where ?2::int <= ?3::int
+     on conflict ("day") do update
+       set "characters" = "demoUsage"."characters" + excluded."characters",
+           "messages" = "demoUsage"."messages" + 1
+       where "demoUsage"."characters" + excluded."characters" <= ?3
+         and "demoUsage"."messages" + 1 <= ?4
+     returning "day"`,
+  )
+    .bind(day, characters, DEMO_TOTAL_DAILY_CHARACTER_BUDGET, DEMO_TOTAL_DAILY_MESSAGE_LIMIT)
+    .first();
+  if (!total) throw new HttpError(429, "The demo has reached today's limit. Try again tomorrow.");
 }
 
 /** Expires the media cookie. The browser calls this when signing out, before the auth service. */

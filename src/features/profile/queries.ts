@@ -64,6 +64,8 @@ export function useAppConfig() {
     queryFn: () =>
       apiFetch<{
         signUpEnabled: boolean;
+        demoEnabled: boolean;
+        showcaseEnabled: boolean;
         vapidPublicKey: string | null;
       }>("/config"),
     staleTime: Infinity,

@@ -115,6 +115,17 @@ export const de: Catalog = {
   "auth.captchaFailed":
     "Wir konnten nicht bestätigen, dass du ein Mensch bist. Versuche es erneut.",
   "auth.signInFailed": "Anmeldung fehlgeschlagen.",
+  "auth.demoDivider": "oder",
+  "auth.tryDemo": "Demo ausprobieren",
+  "auth.tryDemoHint":
+    "Deine eigene Kopie eines Gruppenchats in sechs Sprachen, nach einer Stunde gelöscht.",
+  "auth.viewSample": "Beispielunterhaltung ansehen",
+  "auth.viewSampleHint":
+    "Ein schreibgeschützter Gruppenchat in sechs Sprachen, angezeigt in deiner.",
+  "auth.openingDemo": "Wird geöffnet…",
+  "demo.visitorNotice":
+    "Du nutzt ein Demo-Konto. Es wird mit allem darin nach einer Stunde gelöscht.",
+  "demo.showcaseNotice": "Diese Beispielunterhaltung ist schreibgeschützt.",
   "auth.twoFactorTitle": "Zweistufige Verifizierung",
   "auth.twoFactorDescription": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
   "auth.backupCodeDescription": "Gib einen deiner Backup-Codes ein. Jeder funktioniert nur einmal.",
@@ -559,6 +570,15 @@ export const deErrors: Record<string, string> = {
   "Not signed in": "Nicht angemeldet",
   "Daily message limit reached. Try again tomorrow.":
     "Tägliches Nachrichtenlimit erreicht. Versuche es morgen erneut.",
+  "Not available in the demo.": "In der Demo nicht verfügbar.",
+  "The demo has reached today's limit. Try again tomorrow.":
+    "Die Demo hat ihr Tageslimit erreicht. Versuche es morgen erneut.",
+  "The demo is full for today. Try again tomorrow.":
+    "Die Demo ist für heute voll. Versuche es morgen erneut.",
+  "The demo is busy. Try again in a minute.":
+    "Die Demo ist gerade ausgelastet. Versuche es in einer Minute erneut.",
+  "The demo isn't available right now.": "Die Demo ist gerade nicht verfügbar.",
+  "The demo isn't ready yet.": "Die Demo ist noch nicht bereit.",
   "Too many requests. Wait a moment and try again.":
     "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
   "Room not found": "Raum nicht gefunden",
