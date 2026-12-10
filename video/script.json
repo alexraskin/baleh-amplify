@@ -6,6 +6,10 @@
   },
   "scenes": [
     {
+      "id": "intro",
+      "lines": ["Baleh, made for the AWS Amplify your Ideas Competition."]
+    },
+    {
       "id": "hook",
       "lines": [
         "This is Romina. She writes in Persian.",
@@ -59,7 +63,10 @@
     },
     {
       "id": "close",
-      "lines": ["Baleh. Chat with anyone, in any language.", "Built on AWS Amplify Gen 3."]
+      "lines": [
+        "Baleh. Chat with anyone, in any language.",
+        "Built on AWS Amplify Gen 3, for the AWS Amplify your Ideas Competition."
+      ]
     }
   ]
 }

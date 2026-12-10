@@ -79,6 +79,7 @@ export function planScenes(manifest: Manifest, timeline: Beat[]): PlannedScene[]
     return { id, seconds: end + tail, lines: laid };
   };
   return [
+    simple("intro", 0.4, 0.6),
     phones,
     simple("problem"),
     simple("features"),
@@ -104,6 +105,7 @@ export function Demo({ timeline, scenes }: DemoProps) {
         return (
           <Sequence key={scene.id} from={starts[i]} durationInFrames={frames[i]} name={scene.id}>
             <SceneFrame>
+              {scene.id === "intro" && <Intro />}
               {scene.id === "phones" && <Phones timeline={timeline} />}
               {scene.id === "problem" && <Problem scene={scene} />}
               {scene.id === "features" && <Features scene={scene} />}
@@ -632,6 +634,40 @@ function Privacy({ scene }: { scene: PlannedScene }) {
   );
 }
 
+// ── Intro ─────────────────────────────────────────────────────────────────────────────────
+
+function Intro() {
+  const logoIn = useEnter(0.05);
+  const badgeIn = useEnter(0.5);
+  return (
+    <AbsoluteFill
+      style={{ justifyContent: "center", alignItems: "center", gap: 30, paddingBottom: 80 }}
+    >
+      <Img
+        src={staticFile("logo.svg")}
+        style={{ width: 150, height: 150, transform: `scale(${logoIn})` }}
+      />
+      <div style={{ fontSize: 84, fontWeight: 800, letterSpacing: -2, opacity: logoIn }}>Baleh</div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          opacity: badgeIn,
+          fontSize: 34,
+          color: colors.muted,
+        }}
+      >
+        <Img
+          src={staticFile("aws/Arch_AWS-Amplify_48.svg")}
+          style={{ width: 48, height: 48, borderRadius: 8 }}
+        />
+        Made for the AWS Amplify your Ideas Competition
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 // ── Close ─────────────────────────────────────────────────────────────────────────────────
 
 function Close() {
@@ -664,6 +700,9 @@ function Close() {
           style={{ width: 44, height: 44, borderRadius: 8 }}
         />
         Built on AWS Amplify Gen 3
+      </div>
+      <div style={{ fontSize: 26, color: colors.muted, opacity: badgeIn }}>
+        Made for the AWS Amplify your Ideas Competition
       </div>
     </AbsoluteFill>
   );
