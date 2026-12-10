@@ -53,8 +53,11 @@ const DEMO_ACCOUNTS_PER_MINUTE = 10;
 const SHOWCASE_SIGN_INS_PER_MINUTE = 30;
 /** Expired visitors removed per sweep run (production sweeps hourly; visitors last an hour). */
 const SWEEP_BATCH = 50;
-/** The seed translates inline until this much time has passed; the sweep does the rest. */
-const SEED_TRANSLATE_MS = 35_000;
+/**
+ * The seed translates inline until this much time has passed; the sweep does the rest. Kept
+ * under Amplify's ~25 s origin timeout, or the seed answers 504 after the rows are written.
+ */
+const SEED_TRANSLATE_MS = 20_000;
 
 const noStore = { "Cache-Control": "no-store" };
 
