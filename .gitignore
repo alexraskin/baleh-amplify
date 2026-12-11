@@ -43,3 +43,6 @@ infrastructure/terraform/modules/**/.terraform.lock.hcl
 # terraform
 infrastructure/terraform/.build/
 infrastructure/terraform/modules/**/.build/
+
+# demo video tooling: kept locally, not committed
+/video/

@@ -15,9 +15,9 @@ Messages are translated as they arrive, with Amazon Bedrock, on AWS Amplify Gen 
 
 <br />
 
-<a href="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96"><img src="https://github.com/user-attachments/assets/c585cde5-fc08-437a-abf8-ef958380bd96" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
+<a href="https://www.youtube.com/watch?v=2ED2G8ubTnY"><img src="./.github/assets/cover.png" alt="Demo video: Romina writes Persian, Alex reads English" width="720" /></a>
 
-<sub>▶ Watch the demo (1:44)</sub>
+<sub><a href="https://www.youtube.com/watch?v=2ED2G8ubTnY">▶ Watch the demo (1:44)</a></sub>
 
 <br />
 
@@ -294,6 +294,9 @@ and what a larger deployment would do differently.
   managed Postgres backend and auth.
 - **The Amplify skill from the AWS Agent Toolkit**, used with an AI coding agent throughout the
   build.
+
+  <img src=".github/assets/skill.png" alt="Claude Code loading the aws-amplify skill and reporting the production deployment's status" width="720" />
+
 - React 19, React Router, TanStack Query, Tailwind CSS, Zod, `sharp`, `jose`, the AI SDK with
   the Amazon Bedrock provider.
 - Terraform with the `aws` and `awscc` providers, and mise for tools and tasks.
@@ -306,7 +309,7 @@ server/                  The API: router, routes, Postgres, S3, AppSync, Bedrock
 shared/                  Schemas and protocol shared by browser and server
 migrations/              Postgres migrations, applied by Amplify on deploy
 infrastructure/terraform Everything on AWS, Amplify app included
-.github/assets/           README images: logo and AWS Architecture Icons
+.github/assets/           README images: logo, cover, skill screenshot, AWS Architecture Icons
 ```
 
 ## License
