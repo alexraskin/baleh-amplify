@@ -16,6 +16,7 @@ import {
 } from "../../shared/messages.ts";
 import { normalizeForSearch } from "../../shared/search.ts";
 import type { Attachment } from "../../shared/media.ts";
+import { writePersonaReply } from "../demo-reply.ts";
 import { defer } from "../platform/background.ts";
 import type { Env } from "../platform/env.ts";
 import { HttpError, json, parseJson } from "../http.ts";
@@ -351,7 +352,8 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
     : defaultLanguage;
 
   // One transaction: the message, its attachment, a pending translation per other member
-  // language (the outbox the translator works from), and the room's activity time.
+  // language (the outbox the translator works from), and the room's activity time. Demo
+  // personas are bots, so nothing is translated for them.
   // A conflict (a retried clientId, or an upload token reused for another send) inserts nothing.
   const statements = [
     env.DB.prepare(
@@ -376,6 +378,7 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
        select replace(gen_random_uuid()::text, '-', ''), ?1, u."preferredLanguage", ?2, ?2
        from "roomMember" rm join "user" u on u."id" = rm."userId"
        where rm."roomId" = ?3 and u."preferredLanguage" != ?4 and ?5::boolean
+         and not exists (select 1 from "demoAccount" d where d."userId" = rm."userId" and d."kind" = 'persona')
          and exists (select 1 from "message" where "id" = ?1 and "clientId" = ?6)
        group by u."preferredLanguage"
        on conflict do nothing`,
@@ -439,9 +442,29 @@ export async function createMessage(request: Request, env: Env, auth: Auth, room
       // Pending rows stay behind if this runs out of time; the scheduled sweep finishes them.
       defer(() => translateMessage(env, message.id), "Translation");
     }
+    if (user.demo === "visitor" && text)
+      defer(() => answerVisitor(env, roomId, user), "Demo reply");
   }
   // A retry of an earlier send gets the original back.
   return json(message, { status: isNew ? 201 : 200 });
+}
+
+/** A demo persona answers the visitor, and the visitor sees the answer translated. */
+async function answerVisitor(
+  env: Env,
+  roomId: string,
+  visitor: { id: string; preferredLanguage: string },
+) {
+  const id = await writePersonaReply(env, roomId, visitor);
+  if (!id) return;
+  const row = await env.DB.prepare(`${messageSelect} where m."id" = ?`)
+    .bind(id)
+    .first<MessageRow>();
+  if (!row) return;
+  const message = await toMessage(env, row);
+  broadcastToRoom(env, roomId, { type: "message", message });
+  notifyMembers(env, roomId, { type: "room-activity", roomId, updatedAt: message.createdAt });
+  if (message.translations.length > 0) await translateMessage(env, id);
 }
 
 /**

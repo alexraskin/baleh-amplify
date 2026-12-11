@@ -124,6 +124,9 @@ export const en = {
   "demo.visitorNotice":
     "You're using a demo account. It and everything in it are deleted after an hour.",
   "demo.showcaseNotice": "This sample conversation is read-only.",
+  "demo.bots": "AI bots",
+  "demo.botsHint":
+    "Everyone else in this demo is an AI bot. Each one writes in its own language, and the app translates it into yours.",
   "auth.twoFactorTitle": "Two-step verification",
   "auth.twoFactorDescription": "Enter the 6-digit code from your authenticator app.",
   "auth.backupCodeDescription": "Enter one of your backup codes. Each one works once.",

@@ -21,8 +21,15 @@ const cutoff = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 export async function onlineUsers(env: Env, roomId: string): Promise<PresenceUser[]> {
   const { results } = await env.DB.prepare(
-    `select p."userId", u."displayName" from "roomPresence" p join "user" u on u."id" = p."userId"
-     where p."roomId" = ? and p."lastSeenAt" > ? order by u."displayName"`,
+    `select u."id" as "userId", u."displayName" from "user" u
+     where u."id" in (
+       select "userId" from "roomPresence" where "roomId" = ?1 and "lastSeenAt" > ?2
+       -- Demo personas are bots, always there to answer (server/demo-reply.ts).
+       union
+       select rm."userId" from "roomMember" rm
+       join "demoAccount" d on d."userId" = rm."userId" and d."kind" = 'persona'
+       where rm."roomId" = ?1)
+     order by u."displayName"`,
   )
     .bind(roomId, cutoff(PRESENCE_TIMEOUT_MS))
     .all<PresenceUser>();

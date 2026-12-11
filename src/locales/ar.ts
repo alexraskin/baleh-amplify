@@ -125,6 +125,9 @@ export const ar: Catalog = {
   "auth.openingDemo": "جارٍ الفتح…",
   "demo.visitorNotice": "أنت تستخدم حسابًا تجريبيًا. سيُحذف هو وكل ما فيه بعد ساعة.",
   "demo.showcaseNotice": "هذه المحادثة النموذجية للقراءة فقط.",
+  "demo.bots": "روبوتات ذكاء اصطناعي",
+  "demo.botsHint":
+    "كل من في هذا العرض التجريبي غيرك روبوت ذكاء اصطناعي. يكتب كلٌّ منهم بلغته، ويترجم التطبيق ذلك إلى لغتك.",
   "auth.twoFactorTitle": "التحقق بخطوتين",
   "auth.twoFactorDescription": "أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة.",
   "auth.backupCodeDescription": "أدخل أحد رموزك الاحتياطية. يعمل كل رمز مرة واحدة.",

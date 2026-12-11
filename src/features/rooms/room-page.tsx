@@ -1,4 +1,5 @@
 import {
+  Bot,
   MessageSquareOff,
   MessagesSquare,
   Search,
@@ -222,18 +223,33 @@ function RoomChat({ room }: { room: RoomDetail }) {
         leading={<Avatar name={room.name} src={room.avatarUrl ?? undefined} />}
         title={<span dir="auto">{room.name}</span>}
         subtitle={
-          <Link to={`/rooms/${room.id}/settings`} className="hover:text-text">
-            {t("nav.memberCount", { count: room.memberCount })}
-            {othersOnline > 0 && (
+          <>
+            <Link to={`/rooms/${room.id}/settings`} className="hover:text-text">
+              {t("nav.memberCount", { count: room.memberCount })}
+              {othersOnline > 0 && (
+                <>
+                  {" · "}
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                    {t("nav.online", { count: othersOnline })}
+                  </span>
+                </>
+              )}
+            </Link>
+            {demo && (
               <>
                 {" · "}
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                  {t("nav.online", { count: othersOnline })}
+                <span
+                  title={t("demo.botsHint")}
+                  aria-label={t("demo.botsHint")}
+                  className="inline-flex cursor-help items-center gap-1 align-bottom"
+                >
+                  <Bot className="size-3.5" aria-hidden="true" />
+                  {t("demo.bots")}
                 </span>
               </>
             )}
-          </Link>
+          </>
         }
         actions={
           <>

@@ -57,3 +57,6 @@ a route.
 - Their writes are an allowlist in `server/index.ts` (`demoWrites`): a new write route is refused
   to them unless added there.
 - Visitors share one daily ceiling (`demoUsage`, `chargeDailyBudget`).
+- In a visitor's room a persona answers each text message the visitor sends
+  (`server/demo-reply.ts`): one Bedrock call through the translation guardrail, then one
+  translation into the visitor's language. Nothing is translated for personas.

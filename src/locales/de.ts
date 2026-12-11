@@ -126,6 +126,9 @@ export const de: Catalog = {
   "demo.visitorNotice":
     "Du nutzt ein Demo-Konto. Es wird mit allem darin nach einer Stunde gelöscht.",
   "demo.showcaseNotice": "Diese Beispielunterhaltung ist schreibgeschützt.",
+  "demo.bots": "KI-Bots",
+  "demo.botsHint":
+    "Alle anderen in dieser Demo sind KI-Bots. Jeder schreibt in seiner eigenen Sprache, und die App übersetzt in deine.",
   "auth.twoFactorTitle": "Zweistufige Verifizierung",
   "auth.twoFactorDescription": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
   "auth.backupCodeDescription": "Gib einen deiner Backup-Codes ein. Jeder funktioniert nur einmal.",

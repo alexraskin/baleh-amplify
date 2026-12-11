@@ -122,6 +122,9 @@ export const es: Catalog = {
   "demo.visitorNotice":
     "Estás usando una cuenta de demostración. Se borra con todo su contenido al cabo de una hora.",
   "demo.showcaseNotice": "Esta conversación de ejemplo es de solo lectura.",
+  "demo.bots": "Bots de IA",
+  "demo.botsHint":
+    "Todos los demás en esta demo son bots de IA. Cada uno escribe en su propio idioma y la app lo traduce al tuyo.",
   "auth.twoFactorTitle": "Verificación en dos pasos",
   "auth.twoFactorDescription": "Introduce el código de 6 dígitos de tu app de autenticación.",
   "auth.backupCodeDescription":

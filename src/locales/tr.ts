@@ -126,6 +126,9 @@ export const tr: Catalog = {
   "demo.visitorNotice":
     "Bir demo hesabı kullanıyorsun. Hesap ve içindeki her şey bir saat sonra silinir.",
   "demo.showcaseNotice": "Bu örnek sohbet salt okunurdur.",
+  "demo.bots": "Yapay zekâ botları",
+  "demo.botsHint":
+    "Bu demodaki diğer herkes bir yapay zekâ botu. Her biri kendi dilinde yazar, uygulama da senin diline çevirir.",
   "auth.twoFactorTitle": "İki adımlı doğrulama",
   "auth.twoFactorDescription": "Kimlik doğrulama uygulamandaki 6 haneli kodu gir.",
   "auth.backupCodeDescription": "Yedek kodlarından birini gir. Her biri yalnızca bir kez çalışır.",

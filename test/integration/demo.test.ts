@@ -1,4 +1,6 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import type * as Ai from "ai";
+import { generateText } from "ai";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { demoConversation, demoPersonas } from "../../shared/demo.ts";
 import { MESSAGE_MAX_LENGTH } from "../../shared/messages.ts";
@@ -6,7 +8,7 @@ import { encodeVoice, VOICE_SAMPLE_RATE } from "../../shared/voice.ts";
 import type { Env } from "../../server/platform/env.ts";
 import { seal, translationAad } from "../../server/sealed.ts";
 import { DEMO_DAILY_CHARACTER_BUDGET, DEMO_DAILY_MESSAGE_LIMIT } from "../../server/session.ts";
-import { env, mintToken, sweep, SWEEP_SECRET, TestClient } from "./harness.ts";
+import { env, mintToken, roomFeed, sweep, SWEEP_SECRET, TestClient } from "./harness.ts";
 
 /*
  * The showcase (one shared read-only account reading the sample conversation) and the visitor
@@ -14,6 +16,13 @@ import { env, mintToken, sweep, SWEEP_SECRET, TestClient } from "./harness.ts";
  * isn't configured here, so seeded translations stay pending; tests that need finished ones
  * write them directly.
  */
+
+// Bedrock, faked at the AI SDK, for the persona replies; most tests run without it.
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof Ai>()),
+  generateText: vi.fn(),
+}));
+const generate = vi.mocked(generateText);
 
 const showcaseOn: Partial<Env> = { SHOWCASE_ENABLED: true };
 const demoOn: Partial<Env> = { DEMO_ENABLED: true };
@@ -300,5 +309,100 @@ describe("visitor demo", () => {
     expect(
       await env.DB.prepare(`select 1 from "room" where "id" = ?`).bind(sampleRoomId).first(),
     ).not.toBeNull();
+  });
+});
+
+describe("persona replies", () => {
+  const bedrockOn: Partial<Env> = {
+    ...demoOn,
+    BEDROCK_REGION: "us-east-1",
+    TRANSLATION_MODEL_ID: "test-model",
+  };
+
+  /** Bedrock stand-in: translations come back tagged, replies say `reply`. */
+  function fakeModel(reply: { text: string; finishReason?: string }) {
+    generate.mockImplementation((async ({ prompt }: { prompt: string }) => {
+      const translation = /^Translate from .+ to (.+):\n\n([\s\S]*)$/.exec(prompt);
+      if (translation)
+        return { text: `[${translation[1]}] ${translation[2]}`, finishReason: "stop" };
+      return { finishReason: "stop", ...reply };
+    }) as unknown as typeof generateText);
+  }
+
+  beforeEach(() => {
+    generate.mockReset();
+  });
+
+  async function visitorInRoom() {
+    const created = await new TestClient({ env: demoOn }).request("/api/demo", {
+      method: "POST",
+      body: { language: "en" },
+    });
+    const visitor = await signedInAs(created.data.email, bedrockOn);
+    const roomId: string = (await visitor.client.request("/api/rooms")).data.rooms[0].id;
+    return { ...visitor, roomId };
+  }
+
+  it("a persona answers in its own language, and the visitor sees it translated", async () => {
+    fakeModel({ text: "¡Qué bien, nos vemos el sábado!" });
+    const { id, client, roomId } = await visitorInRoom();
+    const feed = roomFeed(id, roomId);
+
+    const sent = await client.sendMessage(roomId, "Can't wait for Saturday!");
+    expect(sent.status).toBe(201);
+    // Nobody but bots would read it in their languages.
+    expect(sent.data.translations).toEqual([]);
+
+    const typing = await feed.next("typing");
+    expect(typing.typing).toBe(true);
+    const reply = feed.ofType("message").find((event) => event.message.senderId !== id)!.message;
+    expect(reply.senderId).toBe(typing.userId);
+    expect(reply.text).toBe("¡Qué bien, nos vemos el sábado!");
+    expect(reply.language).not.toBe("en");
+    expect(reply.translations).toEqual([{ language: "en", status: "pending", text: null }]);
+    expect(await feed.next("translation")).toMatchObject({
+      messageId: reply.id,
+      translation: {
+        language: "en",
+        status: "done",
+        text: "[English] ¡Qué bien, nos vemos el sábado!",
+      },
+    });
+    // It saw the conversation, the visitor's line last.
+    const call = generate.mock.calls.find(([options]) =>
+      String(options.prompt).startsWith("The chat so far"),
+    );
+    expect(String(call?.[0].prompt)).toMatch(/Guest: Can't wait for Saturday!$/);
+  });
+
+  it("stays quiet when the guardrail stops it", async () => {
+    fakeModel({ text: "Blocked by the translation guardrail.", finishReason: "content-filter" });
+    const { id, client, roomId } = await visitorInRoom();
+    const feed = roomFeed(id, roomId);
+    expect((await client.sendMessage(roomId, "Something rude")).status).toBe(201);
+    expect(feed.ofType("message").every((event) => event.message.senderId === id)).toBe(true);
+    expect(feed.ofType("typing").map((event) => event.typing)).toEqual([true, false]);
+  });
+
+  it("shows every persona online", async () => {
+    const { client, roomId } = await visitorInRoom();
+    const response = await client.roomEvent(roomId, { type: "visibility", visible: true });
+    expect(response.status).toBe(200);
+    const names = response.data.online.map((person: { displayName: string }) => person.displayName);
+    expect(names).toEqual(expect.arrayContaining(demoPersonas.map((persona) => persona.name)));
+    expect(names).toContain("Guest");
+  });
+
+  it("needs Bedrock", async () => {
+    const created = await new TestClient({ env: demoOn }).request("/api/demo", {
+      method: "POST",
+      body: {},
+    });
+    const visitor = await signedInAs(created.data.email, demoOn);
+    const roomId: string = (await visitor.client.request("/api/rooms")).data.rooms[0].id;
+    const feed = roomFeed(visitor.id, roomId);
+    expect((await visitor.client.sendMessage(roomId, "Hi")).status).toBe(201);
+    expect(generate).not.toHaveBeenCalled();
+    expect(feed.ofType("typing")).toEqual([]);
   });
 });

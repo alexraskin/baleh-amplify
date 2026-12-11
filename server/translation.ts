@@ -25,7 +25,7 @@ export interface TranslationProvider {
   translate(text: string, source: LanguageCode, target: LanguageCode): Promise<string>;
 }
 
-const languageNames: Record<LanguageCode, string> = {
+export const languageNames: Record<LanguageCode, string> = {
   en: "English",
   fa: "Persian (Farsi)",
   ar: "Arabic",
@@ -47,7 +47,21 @@ export class TranslationBlocked extends Error {
   }
 }
 
-async function bedrockProvider(env: Env): Promise<TranslationProvider | null> {
+/** Options for one Bedrock call; the guardrail, retries and timeout are always the same. */
+export interface GenerateOptions {
+  instructions: string;
+  prompt: string;
+  temperature: number;
+  maxOutputTokens: number;
+}
+
+/**
+ * Text generation with the configured model, through the guardrail when there is one.
+ * Throws TranslationBlocked when the guardrail stops it. Null when Bedrock isn't configured.
+ */
+export async function bedrockGenerate(
+  env: Env,
+): Promise<((options: GenerateOptions) => Promise<string>) | null> {
   if (!env.BEDROCK_REGION || !env.TRANSLATION_MODEL_ID) return null;
   // Keep translation SDK startup off the first profile or rooms request.
   const [{ createAmazonBedrock }, { generateText }] = await Promise.all([
@@ -66,24 +80,33 @@ async function bedrockProvider(env: Env): Promise<TranslationProvider | null> {
     credentialProvider: fromNodeProviderChain(),
   });
   const model = bedrock(env.TRANSLATION_MODEL_ID);
+  return async (options) => {
+    const { text, finishReason } = await generateText({
+      model,
+      providerOptions: guardrailConfig ? { amazonBedrock: { guardrailConfig } } : undefined,
+      ...options,
+      maxRetries: 2,
+      abortSignal: AbortSignal.timeout(20_000),
+    });
+    // The reply is then the guardrail's canned message, not the model's.
+    if (finishReason === "content-filter") throw new TranslationBlocked();
+    return text;
+  };
+}
+
+async function bedrockProvider(env: Env): Promise<TranslationProvider | null> {
+  const generate = await bedrockGenerate(env);
+  if (!generate || !env.TRANSLATION_MODEL_ID) return null;
   return {
     provider: "bedrock",
     model: env.TRANSLATION_MODEL_ID,
-    async translate(text, source, target) {
-      const { text: output, finishReason } = await generateText({
-        model,
-        providerOptions: guardrailConfig ? { amazonBedrock: { guardrailConfig } } : undefined,
+    translate: (text, source, target) =>
+      generate({
         instructions,
         prompt: `Translate from ${languageNames[source]} to ${languageNames[target]}:\n\n${text}`,
         temperature: 0.2,
         maxOutputTokens: 2000,
-        maxRetries: 2,
-        abortSignal: AbortSignal.timeout(20_000),
-      });
-      // The reply is then the guardrail's canned message, not a translation.
-      if (finishReason === "content-filter") throw new TranslationBlocked();
-      return output;
-    },
+      }),
   };
 }
 
