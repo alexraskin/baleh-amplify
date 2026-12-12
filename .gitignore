@@ -46,3 +46,6 @@ infrastructure/terraform/modules/**/.build/
 
 # demo video tooling: kept locally, not committed
 /video/
+
+# competition write-up: kept locally, not committed
+/ARTICLE.md
